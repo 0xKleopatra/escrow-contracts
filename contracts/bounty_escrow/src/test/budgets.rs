@@ -1,8 +1,8 @@
 use std::{format, fs, println, string::String, vec, vec::Vec};
 
 use soroban_sdk::{
-    testutils::{Address as _, Ledger as _},
     Address, BytesN, Env,
+    testutils::{Address as _, Ledger as _},
 };
 
 use super::setup::*;
@@ -86,6 +86,13 @@ fn measure_fund() -> Measurement {
     let c = Ctx::new();
     c.fund(1);
     record("fund_bounty", &c)
+}
+
+fn measure_bounty_status() -> Measurement {
+    let c = Ctx::new();
+    let id = c.fund(1);
+    let _ = c.client.get_bounty_status(&id);
+    record("get_bounty_status", &c)
 }
 
 fn measure_release(with_fee: bool) -> Measurement {
@@ -256,6 +263,7 @@ fn measurements() -> Vec<Measurement> {
     vec![
         measure_init(),
         measure_fund(),
+        measure_bounty_status(),
         measure_release(true),
         measure_release(false),
         measure_refund(),

@@ -1,9 +1,9 @@
 use std::vec::Vec;
 
 use soroban_sdk::{
+    Address, BytesN,
     testutils::{Address as _, Events as _},
     token::StellarAssetClient,
-    Address, BytesN,
 };
 
 use super::setup::*;
@@ -672,36 +672,41 @@ fn totals_and_token_views_are_pure_for_unseen_and_removed_tokens() {
     assert_eq!(c.client.get_totals(&unseen), Totals::default());
     assert_eq!(c.client.get_token(&unseen), None);
     c.env.as_contract(&c.client.address, || {
-        assert!(!c
-            .env
-            .storage()
-            .persistent()
-            .has(&DataKey::Totals(unseen.clone())));
-        assert!(!c
-            .env
-            .storage()
-            .persistent()
-            .has(&DataKey::Token(unseen.clone())));
-        assert!(!c
-            .env
-            .storage()
-            .instance()
-            .has(&DataKey::Token(unseen.clone())));
+        assert!(
+            !c.env
+                .storage()
+                .persistent()
+                .has(&DataKey::Totals(unseen.clone()))
+        );
+        assert!(
+            !c.env
+                .storage()
+                .persistent()
+                .has(&DataKey::Token(unseen.clone()))
+        );
+        assert!(
+            !c.env
+                .storage()
+                .instance()
+                .has(&DataKey::Token(unseen.clone()))
+        );
     });
 
     c.client.remove_token(&c.admin, &c.token);
     assert_eq!(c.client.get_token(&c.token), None);
     c.env.as_contract(&c.client.address, || {
-        assert!(!c
-            .env
-            .storage()
-            .persistent()
-            .has(&DataKey::Token(c.token.clone())));
-        assert!(!c
-            .env
-            .storage()
-            .instance()
-            .has(&DataKey::Token(c.token.clone())));
+        assert!(
+            !c.env
+                .storage()
+                .persistent()
+                .has(&DataKey::Token(c.token.clone()))
+        );
+        assert!(
+            !c.env
+                .storage()
+                .instance()
+                .has(&DataKey::Token(c.token.clone()))
+        );
     });
 }
 

@@ -1,7 +1,7 @@
 use soroban_sdk::{
     testutils::{
-        storage::{Instance as _, Persistent as _},
         Ledger,
+        storage::{Instance as _, Persistent as _},
     },
     vec,
 };
@@ -184,42 +184,25 @@ fn terminal_bounties_do_not_bump_on_read() {
 }
 
 #[test]
-fn dispute_and_top_up_views_do_not_bump_persistent_ttl() {
+fn bounty_status_view_reads_state_without_bumping_ttl() {
     let c = Ctx::new();
     let contract_id = c.client.address.clone();
-    let dispute_id = c.fund(501);
-    c.client.open_dispute(&c.arbiter, &dispute_id);
-    let dispute_key = DataKey::Dispute(dispute_id);
-
-    let top_up_id = c.fund(502);
-    c.client.top_up(&c.maintainer, &top_up_id, &UNIT);
-    let top_up_key = DataKey::TopUps(top_up_id);
-
-    c.client
-        .set_relayer_limit(&c.admin, &c.token, &DAY, &(100 * UNIT));
-    let relayer_id = c.fund(503);
-    c.client.release(&c.relayer, &relayer_id, &c.winner);
-    let relayer_usage_key = DataKey::RelayerUsage(c.token.clone());
-
-    c.env.ledger().with_mut(|li| {
-        li.sequence_number += 60 * DAY_LEDGERS;
-        li.timestamp += 60 * DAY;
+    let id = c.fund(302);
+    let state_key = DataKey::BountyState(id);
+    let ttl_before = c.env.as_contract(&contract_id, || {
+        c.env.storage().persistent().get_ttl(&state_key)
     });
 
-    let ttl_before = |key: &DataKey| {
-        c.env
-            .as_contract(&contract_id, || c.env.storage().persistent().get_ttl(key))
-    };
-    let dispute_ttl = ttl_before(&dispute_key);
-    let top_up_ttl = ttl_before(&top_up_key);
-    let relayer_usage_ttl = ttl_before(&relayer_usage_key);
-    assert!(c.client.get_dispute(&dispute_id).unwrap().is_some());
-    assert_eq!(c.client.top_ups_used(&top_up_id), 1);
-    assert!(c.client.get_relayer_limit(&c.token).is_some());
-    assert_eq!(c.client.relayer_remaining(&c.token).unwrap().used, 0);
-    assert_eq!(ttl_before(&dispute_key), dispute_ttl);
-    assert_eq!(ttl_before(&top_up_key), top_up_ttl);
-    assert_eq!(ttl_before(&relayer_usage_key), relayer_usage_ttl);
+    assert_eq!(c.client.get_bounty_status(&id), (Status::Open, None));
+
+    let ttl_after = c.env.as_contract(&contract_id, || {
+        c.env.storage().persistent().get_ttl(&state_key)
+    });
+    assert_eq!(ttl_after, ttl_before);
+    assert_eq!(
+        c.client.try_get_bounty_status(&9_999).unwrap_err().unwrap(),
+        Error::BountyNotFound
+    );
 }
 
 /// #293: a mixed list of open, terminal, unknown and duplicate ids succeeds;

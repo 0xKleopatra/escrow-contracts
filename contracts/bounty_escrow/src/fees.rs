@@ -41,7 +41,13 @@
 //! | 10_001 | 300 | 3_334 / 3_333 / 3_333 | 300 | 3_235 + 3_233 + 3_233 |
 //! | 1_000_000 | 0 | 2_000 / 3_000 / 5_000 | 0 | 200_000 + 300_000 + 500_000 |
 
-use crate::{errors::Error, math::sub};
+use soroban_sdk::{Env, Vec};
+
+use crate::{
+    errors::Error,
+    math::sub,
+    types::{SplitPayout, WinnerShare},
+};
 
 pub const BPS_DENOMINATOR: i128 = 10_000;
 pub const MAX_FEE_BPS: u32 = 1_000;
@@ -80,6 +86,40 @@ pub fn portion(amount: i128, winner_bps: u32) -> Result<i128, Error> {
 /// floor(net * share_bps / 10_000); split callers assign remaining dust explicitly.
 pub fn share(net: i128, share_bps: u32) -> Result<i128, Error> {
     mul_div(net, share_bps)
+}
+
+/// Applies the release fee and assigns all split-rounding dust to the first winner.
+pub fn split_payouts(
+    env: &Env,
+    amount: i128,
+    fee_bps: u32,
+    winners: &Vec<WinnerShare>,
+) -> Result<(i128, Vec<SplitPayout>), Error> {
+    let fee = fee(amount, fee_bps)?;
+    let net = sub(amount, fee)?;
+    let mut payouts = Vec::new(env);
+    let mut paid = 0i128;
+    for (index, entry) in winners.iter().enumerate() {
+        let payout = if index == 0 {
+            0
+        } else {
+            share(net, entry.share_bps)?
+        };
+        paid = paid.checked_add(payout).ok_or(Error::Overflow)?;
+        payouts.push_back(SplitPayout {
+            winner: entry.winner,
+            amount: payout,
+        });
+    }
+    let first = payouts.get(0).ok_or(Error::InvalidSplit)?;
+    payouts.set(
+        0,
+        SplitPayout {
+            winner: first.winner,
+            amount: sub(net, paid)?,
+        },
+    );
+    Ok((fee, payouts))
 }
 
 #[cfg(test)]

@@ -1,8 +1,10 @@
 use crate::{
+    WinnerShare,
     errors::Error,
     fees,
     test::setup::{Ctx, UNIT},
 };
+use soroban_sdk::{Address, testutils::Address as _};
 
 #[test]
 fn quote_release_matches_real_release_payout() {
@@ -25,6 +27,76 @@ fn quote_release_matches_real_release_payout() {
         assert_eq!(quoted_fee, settlement.fee);
         assert_eq!(quoted_net + quoted_fee, amount);
     }
+}
+
+#[test]
+fn quote_release_split_matches_real_split_payout() {
+    let c = Ctx::new();
+    c.client
+        .set_token(&c.admin, &c.token, &1, &(500 * UNIT), &None);
+    let id = c.fund_with(1010, 37, false);
+    let second = Address::generate(&c.env);
+    let third = Address::generate(&c.env);
+    let winners = soroban_sdk::vec![
+        &c.env,
+        WinnerShare {
+            winner: c.winner.clone(),
+            share_bps: 3_333,
+        },
+        WinnerShare {
+            winner: second.clone(),
+            share_bps: 3_333,
+        },
+        WinnerShare {
+            winner: third.clone(),
+            share_bps: 3_334,
+        },
+    ];
+
+    let (quoted_fee, quoted_payouts) = c.client.quote_release_split(&id, &winners);
+    assert_eq!(quoted_fee, 1);
+    assert_eq!(quoted_payouts.get(0).unwrap().amount, 13);
+    assert_eq!(quoted_payouts.get(1).unwrap().amount, 11);
+    assert_eq!(quoted_payouts.get(2).unwrap().amount, 12);
+
+    c.client.release_split(&c.maintainer, &id, &winners);
+    for (index, winner) in [&c.winner, &second, &third].iter().enumerate() {
+        assert_eq!(
+            c.bal(&c.token, winner),
+            quoted_payouts.get(index as u32).unwrap().amount
+        );
+    }
+    assert_eq!(c.client.get_totals(&c.token).accrued_fees, quoted_fee);
+    assert_eq!(
+        c.client
+            .try_quote_release_split(&id, &winners)
+            .unwrap_err()
+            .unwrap(),
+        Error::InvalidStatus
+    );
+}
+
+#[test]
+fn token_balance_reports_donated_tokens() {
+    let c = Ctx::new();
+    let id = c.fund(1011);
+    soroban_sdk::token::StellarAssetClient::new(&c.env, &c.token)
+        .set_authorized(&c.winner, &false);
+    assert!(c.client.release(&c.maintainer, &id, &c.winner).deferred);
+
+    let (before_balance, before_expected) = c.client.token_balance(&c.token);
+    assert_eq!(before_balance, 100 * UNIT);
+    assert_eq!(before_expected, 100 * UNIT);
+    assert_eq!(c.client.claimable_total(&c.token), 97 * UNIT);
+    assert_eq!(c.client.get_totals(&c.token).accrued_fees, 3 * UNIT);
+
+    soroban_sdk::token::StellarAssetClient::new(&c.env, &c.token).mint(&c.client.address, &7);
+
+    assert_eq!(
+        c.client.token_balance(&c.token),
+        (before_balance + 7, before_expected)
+    );
+    assert_eq!(c.client.get_bounty(&id).amount, 100 * UNIT);
 }
 
 #[test]
@@ -118,6 +190,13 @@ fn quote_error_handling() {
             .unwrap(),
         Error::BountyNotFound
     );
+    assert_eq!(
+        c.client
+            .try_quote_release_split(&999_999, &soroban_sdk::Vec::new(&c.env))
+            .unwrap_err()
+            .unwrap(),
+        Error::BountyNotFound
+    );
 
     // Invalid split > 10_000 returns InvalidSplit
     let id = c.fund(3001);
@@ -127,5 +206,53 @@ fn quote_error_handling() {
             .unwrap_err()
             .unwrap(),
         Error::InvalidSplit
+    );
+
+    let winner = WinnerShare {
+        winner: c.winner.clone(),
+        share_bps: 10_000,
+    };
+    assert_eq!(
+        c.client
+            .try_quote_release_split(&id, &soroban_sdk::Vec::new(&c.env))
+            .unwrap_err()
+            .unwrap(),
+        Error::InvalidWinners
+    );
+    let bad_sum = soroban_sdk::vec![
+        &c.env,
+        WinnerShare {
+            winner: c.winner.clone(),
+            share_bps: 9_999,
+        }
+    ];
+    assert_eq!(
+        c.client
+            .try_quote_release_split(&id, &bad_sum)
+            .unwrap_err()
+            .unwrap(),
+        Error::InvalidSplit
+    );
+    let self_payout = soroban_sdk::vec![
+        &c.env,
+        WinnerShare {
+            winner: c.maintainer.clone(),
+            share_bps: 10_000,
+        }
+    ];
+    assert_eq!(
+        c.client
+            .try_quote_release_split(&id, &self_payout)
+            .unwrap_err()
+            .unwrap(),
+        Error::SelfPayout
+    );
+    let duplicate = soroban_sdk::vec![&c.env, winner.clone(), winner];
+    assert_eq!(
+        c.client
+            .try_quote_release_split(&id, &duplicate)
+            .unwrap_err()
+            .unwrap(),
+        Error::InvalidWinners
     );
 }

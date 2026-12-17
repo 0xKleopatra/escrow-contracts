@@ -1,8 +1,8 @@
-use soroban_sdk::{contracttype, Address, BytesN};
+use soroban_sdk::{Address, BytesN, contracttype};
 
 use crate::{
-    math::{add, sub},
     Error,
+    math::{add, sub},
 };
 
 #[contracttype]

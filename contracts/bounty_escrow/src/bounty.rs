@@ -159,50 +159,8 @@ pub(crate) fn release_split(
         charge_relayer(&env, &b.token, b.amount)?;
     }
 
-    let mut total_bps = 0u32;
-    for i in 0..winners.len() {
-        let entry = winners.get(i).ok_or(Error::InvalidSplit)?;
-        if entry.winner == b.maintainer || entry.winner == env.current_contract_address() {
-            return Err(Error::SelfPayout);
-        }
-        total_bps = total_bps
-            .checked_add(entry.share_bps)
-            .ok_or(Error::Overflow)?;
-        for j in 0..i {
-            if winners.get(j).ok_or(Error::InvalidSplit)?.winner == entry.winner {
-                return Err(Error::InvalidWinners);
-            }
-        }
-    }
-    if total_bps != 10_000 {
-        return Err(Error::InvalidSplit);
-    }
-
-    let fee = fees::fee(b.amount, b.fee_bps)?;
+    let (fee, payouts) = calculate_split(&env, &b, &winners)?;
     let net = sub(b.amount, fee)?;
-    let mut payouts = Vec::new(&env);
-    let mut paid = 0i128;
-    for i in 0..winners.len() {
-        let entry = winners.get(i).ok_or(Error::InvalidSplit)?;
-        let amount = if i == 0 {
-            0
-        } else {
-            fees::share(net, entry.share_bps)?
-        };
-        paid = add(paid, amount)?;
-        payouts.push_back(SplitPayout {
-            winner: entry.winner,
-            amount,
-        });
-    }
-    let first = winners.get(0).ok_or(Error::InvalidSplit)?;
-    payouts.set(
-        0,
-        SplitPayout {
-            winner: first.winner,
-            amount: sub(net, paid)?,
-        },
-    );
 
     close_bounty(&env, &mut b, Status::Released, None);
     let tok = token::Client::new(&env, &b.token);
@@ -557,6 +515,11 @@ pub(crate) fn get_bounty(env: Env, id: u64) -> Result<Bounty, Error> {
     storage::get_bounty(&env, id).ok_or(Error::BountyNotFound)
 }
 
+pub(crate) fn get_bounty_status(env: Env, id: u64) -> Result<(Status, Option<Address>), Error> {
+    let state = storage::peek_bounty_state(&env, id).ok_or(Error::BountyNotFound)?;
+    Ok((state.status, state.winner))
+}
+
 /// Returns the deferred claim for a bounty without extending any storage TTL.
 pub(crate) fn get_claim(env: Env, bounty_id: u64) -> Option<ClaimRecord> {
     storage::peek_claim(&env, bounty_id)
@@ -582,6 +545,16 @@ pub(crate) fn get_config(env: Env) -> Result<Config, Error> {
 
 pub(crate) fn get_totals(env: Env, token: Address) -> Totals {
     storage::get_totals(&env, &token)
+}
+
+pub(crate) fn token_balance(env: Env, token: Address) -> Result<(i128, i128), Error> {
+    let actual = token::Client::new(&env, &token).balance(&env.current_contract_address());
+    let totals = storage::get_totals(&env, &token);
+    let expected = add(
+        add(totals.held, storage::peek_claimable_total(&env, &token))?,
+        totals.accrued_fees,
+    )?;
+    Ok((actual, expected))
 }
 
 pub(crate) fn get_token(env: Env, token: Address) -> Option<TokenLimits> {
@@ -639,6 +612,35 @@ pub(crate) fn get_bounties(env: Env, start: u64, limit: u32) -> Vec<Bounty> {
     storage::get_bounties(&env, start, limit)
 }
 
+fn calculate_split(
+    env: &Env,
+    bounty: &Bounty,
+    winners: &Vec<WinnerShare>,
+) -> Result<(i128, Vec<SplitPayout>), Error> {
+    if winners.is_empty() || winners.len() > MAX_WINNERS {
+        return Err(Error::InvalidWinners);
+    }
+    let mut total_bps = 0u32;
+    for index in 0..winners.len() {
+        let entry = winners.get(index).ok_or(Error::InvalidSplit)?;
+        if entry.winner == bounty.maintainer || entry.winner == env.current_contract_address() {
+            return Err(Error::SelfPayout);
+        }
+        total_bps = total_bps
+            .checked_add(entry.share_bps)
+            .ok_or(Error::Overflow)?;
+        for previous in 0..index {
+            if winners.get(previous).ok_or(Error::InvalidSplit)?.winner == entry.winner {
+                return Err(Error::InvalidWinners);
+            }
+        }
+    }
+    if total_bps != 10_000 {
+        return Err(Error::InvalidSplit);
+    }
+    fees::split_payouts(env, bounty.amount, bounty.fee_bps, winners)
+}
+
 pub(crate) fn quote_release(env: Env, bounty_id: u64) -> Result<(i128, i128), Error> {
     let b = storage::get_bounty(&env, bounty_id).ok_or(Error::BountyNotFound)?;
     let fee = fees::fee(b.amount, b.fee_bps)?;
@@ -664,6 +666,18 @@ pub(crate) fn quote_resolve(
     }
     let maintainer_amount = sub(b.amount, portion)?;
     Ok((winner_net, fee, maintainer_amount))
+}
+
+pub(crate) fn quote_release_split(
+    env: Env,
+    bounty_id: u64,
+    winners: Vec<WinnerShare>,
+) -> Result<(i128, Vec<SplitPayout>), Error> {
+    let b = storage::get_bounty(&env, bounty_id).ok_or(Error::BountyNotFound)?;
+    if b.status != Status::Open {
+        return Err(Error::InvalidStatus);
+    }
+    calculate_split(&env, &b, &winners)
 }
 
 pub(crate) fn quote_fee(_env: Env, amount: i128, fee_bps: u32) -> Result<(i128, i128), Error> {

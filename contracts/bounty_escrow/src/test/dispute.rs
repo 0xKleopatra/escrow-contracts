@@ -1,10 +1,10 @@
 use soroban_sdk::{
-    testutils::{Address as _, Events as _},
     Address, BytesN, Event,
+    testutils::{Address as _, Events as _},
 };
 
 use super::setup::*;
-use crate::{events::EvidenceRecorded, Error, Status};
+use crate::{Error, Status, events::EvidenceRecorded};
 
 #[test]
 fn maintainer_and_arbiter_can_open() {

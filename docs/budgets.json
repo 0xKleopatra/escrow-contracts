@@ -5,6 +5,7 @@
   "entries": [
     {"name": "init", "cpu_instructions": 3000000, "memory_bytes": 3000000, "read_entries": 40, "write_entries": 40, "read_bytes": 40000, "write_bytes": 20000},
     {"name": "fund_bounty", "cpu_instructions": 8000000, "memory_bytes": 8000000, "read_entries": 80, "write_entries": 80, "read_bytes": 80000, "write_bytes": 40000},
+    {"name": "get_bounty_status", "cpu_instructions": 3000000, "memory_bytes": 3000000, "read_entries": 40, "write_entries": 0, "read_bytes": 40000, "write_bytes": 0},
     {"name": "release_with_fee", "cpu_instructions": 10000000, "memory_bytes": 10000000, "read_entries": 100, "write_entries": 100, "read_bytes": 100000, "write_bytes": 50000},
     {"name": "release_without_fee", "cpu_instructions": 9000000, "memory_bytes": 9000000, "read_entries": 90, "write_entries": 90, "read_bytes": 90000, "write_bytes": 45000},
     {"name": "refund", "cpu_instructions": 8000000, "memory_bytes": 8000000, "read_entries": 80, "write_entries": 80, "read_bytes": 80000, "write_bytes": 40000},

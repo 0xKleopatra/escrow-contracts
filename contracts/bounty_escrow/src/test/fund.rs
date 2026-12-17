@@ -1,4 +1,4 @@
-use soroban_sdk::{testutils::Address as _, token::StellarAssetClient, Address};
+use soroban_sdk::{Address, testutils::Address as _, token::StellarAssetClient};
 
 use super::setup::*;
 use crate::{Error, Status};
