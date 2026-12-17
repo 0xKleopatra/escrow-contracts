@@ -38,7 +38,6 @@ fn error_codes_are_pinned() {
     assert_eq!(Error::InvalidKey as u32, 29);
     assert_eq!(Error::ContractAddressRejected as u32, 30);
     assert_eq!(Error::InvalidLimits as u32, 31);
-    assert_eq!(Error::UpgradeExpired as u32, 32);
 }
 
 enum ErrorReachability {
@@ -211,11 +210,6 @@ const fn reachability(err: Error) -> ErrorReachability {
             test_fn: "set_token_validates",
             variant: "InvalidLimits",
         },
-        Error::UpgradeExpired => ErrorReachability::Tested {
-            file: "admin.rs",
-            test_fn: "upgrade_is_executable_only_inside_the_window",
-            variant: "UpgradeExpired",
-        },
     }
 }
 
@@ -251,7 +245,6 @@ const ALL_ERRORS: &[Error] = &[
     Error::InvalidKey,
     Error::ContractAddressRejected,
     Error::InvalidLimits,
-    Error::UpgradeExpired,
 ];
 
 #[test]

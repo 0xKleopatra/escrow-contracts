@@ -69,9 +69,10 @@ pub fn net(amount: i128, bps: u32) -> Result<i128, Error> {
 }
 
 /// floor(amount * winner_bps / 10_000); dust stays with the maintainer.
+/// Returns `Error::InvalidSplit` when `winner_bps > 10_000`.
 pub fn portion(amount: i128, winner_bps: u32) -> Result<i128, Error> {
     if winner_bps > 10_000 {
-        return Err(Error::InvalidFee);
+        return Err(Error::InvalidSplit);
     }
     mul_div(amount, winner_bps)
 }

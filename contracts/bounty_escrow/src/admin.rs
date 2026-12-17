@@ -242,6 +242,10 @@ pub(crate) fn propose_upgrade(
     wasm_hash: BytesN<32>,
 ) -> Result<(), Error> {
     let cfg = require_admin(&env, &admin)?;
+    // #263: a second proposal would silently replace the first and restart its timelock.
+    if storage::pending_upgrade(&env).is_some() {
+        return Err(Error::UpgradeAlreadyPending);
+    }
     let delay = storage::upgrade_delay(
         &env,
         cfg.max_duration_secs

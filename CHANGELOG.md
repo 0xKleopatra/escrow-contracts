@@ -16,18 +16,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - **Issue & Pull Request Templates**: Added GitHub bug report (`bug_report.md`), feature request (`feature_request.md`), and PR checklist (`pull_request_template.md`) templates referencing `docs/CONTRACT.md` and verifying tests, error numbering, and documentation sync (#122).
 - **Public Entry Point Rustdoc**: Wrote comprehensive `///` rustdoc documentation for all 36 public contract entry points in `contracts/bounty_escrow/src/lib.rs` detailing caller authorization, validation checks, and returned errors (#123).
 - **Error Reference & Client Recovery Actions**: Documented all 31 error variants in `contracts/bounty_escrow/src/errors.rs` with causes, entry points, and UI recovery actions; added matching error reference table to `docs/CONTRACT.md` and linked from `README.md` (#125).
-- **`get_claim(bounty_id: u64) -> Option<ClaimRecord>`**: Non-bumping view of a bounty's deferred payout record (`winner`, `net`, `claimed`) (#275).
-- **`claimable_total(token: Address) -> i128`**: Non-bumping view of the sum of unclaimed deferred winner credits for a token; `0` for unseen tokens (#276).
-- **`32 UpgradeExpired`**: `execute_upgrade` error for a pending upgrade whose execution window has closed (#264).
 - **`docs/EVENTS.md`**: Dedicated contract events reference document detailing topic layouts, field schemas, indexing guidelines, and example JSON payloads for all 20 events (#124).
 - **`SECURITY.md`**: Vulnerability disclosure policy establishing private reporting channels, 24–48h SLA response times, scope covering contracts and scripts, and safe harbor protections (#119).
 - **`CONTRIBUTING.md`**: Contributor documentation detailing pinned toolchains, build-before-test ordering requirements, CI pipelines, error/storage stability invariants, and contract interface changelog requirements (#120).
 - **`CHANGELOG.md`**: Initial interface changelog tracking breaking changes, entry points, errors, and events across contract releases (#121).
 
 ### Changed
-- **BREAKING (event payload):** `Funded` (`["bounty", "funded", id]`) gains `grace_secs: u64`, placed between `fee_bps` and `deadline`, so `fee_bps` and `deadline` now sit at different offsets. Indexers and bindings must update their decoders. Documented in `docs/EVENTS.md` (#274).
-- **BREAKING (storage):** `PendingUpgrade` gains `expires_at: u64` (`eta + delay`) (#264). A pending upgrade stored before this change has no `expires_at` and will not decode. Migration: `cancel_upgrade` before deploying, or re-propose after the upgrade, so the stored proposal carries `expires_at`.
-- **Behaviour:** `execute_upgrade` returns the new `UpgradeExpired` error (32) once `now >= expires_at`. Proposals must be executed within one delay after `eta` (#264).
 - **BREAKING (interface):** `set_token` takes a fifth argument, `fee_bps: Option<u32>`, a per-token fee override (rejected above `MAX_FEE_BPS` with `InvalidFee`). Bindings must be regenerated.
 - **BREAKING (interface):** `release`, `release_split` is unchanged, but `release` now returns `ReleaseSettlement { net, fee, deferred }`, `refund` returns `RefundSettlement { amount }`, and `resolve` and `resolve_with_evidence` return `ResolveSettlement { winner_net, fee, maintainer_amount, winner_deferred }`.
 - **Behaviour:** release and resolve fees accrue to `Totals.accrued_fees` and are paid out with `withdraw_fees`, instead of being sent to the treasury immediately. The fee is snapshotted at funding from the token override, or the global `fee_bps` when there is none.

@@ -294,6 +294,7 @@ impl BountyEscrow {
     /// - Bounty status must be `Status::Disputed`.
     /// - `winner_bps` must be `<= 10_000` (100%).
     /// - If `winner_bps > 0`, a `winner` address is required and cannot be maintainer, contract, arbiter, or treasury.
+    /// - If `winner_bps == 0`, `winner` must be `None`.
     /// - Platform fee is deducted from the winner's portion; remainder reverts to maintainer.
     /// - If winner token transfer fails, net portion is deferred to `claim`.
     /// - Operates even when the contract is paused.
@@ -303,7 +304,7 @@ impl BountyEscrow {
     /// - `Error::BountyNotFound`: Bounty does not exist.
     /// - `Error::Unauthorized`: Caller is not the configured arbiter.
     /// - `Error::InvalidStatus`: Bounty status is not `Status::Disputed`.
-    /// - `Error::InvalidSplit`: `winner_bps > 10_000` or `winner_bps > 0` with `None` winner.
+    /// - `Error::InvalidSplit`: `winner_bps > 10_000`, `winner_bps > 0` with `None` winner, or `winner_bps == 0` with a `Some` winner.
     /// - `Error::SelfPayout`: Winner is the maintainer or contract address.
     /// - `Error::ConflictOfInterest`: Arbiter designated itself or the treasury as winner.
     /// - `Error::Overflow`: Arithmetic overflow calculating portions, fees, or totals.
@@ -331,7 +332,7 @@ impl BountyEscrow {
     /// - `Error::BountyNotFound`: Bounty does not exist.
     /// - `Error::Unauthorized`: Caller is not the configured arbiter.
     /// - `Error::InvalidStatus`: Bounty status is not `Status::Disputed`.
-    /// - `Error::InvalidSplit`: `winner_bps > 10_000` or `winner_bps > 0` with `None` winner.
+    /// - `Error::InvalidSplit`: `winner_bps > 10_000`, `winner_bps > 0` with `None` winner, or `winner_bps == 0` with a `Some` winner.
     /// - `Error::SelfPayout`: Winner is the maintainer or contract address.
     /// - `Error::ConflictOfInterest`: Arbiter designated itself or the treasury as winner.
     /// - `Error::Overflow`: Arithmetic overflow calculating portions, fees, or totals.
@@ -397,6 +398,7 @@ impl BountyEscrow {
     /// - `Error::TokenNotAllowed`: Token has been removed from the allowlist.
     /// - `Error::TopUpLimitReached`: Bounty has reached maximum of 10 top-ups.
     /// - `Error::AmountTooLarge`: Cumulative amount exceeds token's maximum deposit limit.
+    /// - `Error::RefundWindowOpen`: Current time is at or after `deadline + grace_secs`; top-ups close when the refund window opens.
     /// - `Error::Overflow`: Arithmetic overflow adding funds or updating totals.
     pub fn top_up(env: Env, maintainer: Address, bounty_id: u64, extra: i128) -> Result<(), Error> {
         bounty::top_up(env, maintainer, bounty_id, extra)
@@ -813,10 +815,13 @@ impl BountyEscrow {
     /// # Checks
     /// - Caller must be the configured contract admin.
     /// - Computes execution ETA as `now + upgrade_delay`, and the execution window end as `eta + upgrade_delay`.
+    /// - Rejects the proposal if an upgrade is already pending; the existing proposal is kept unchanged.
+    ///   Cancel it with `cancel_upgrade` first, then propose again.
     ///
     /// # Errors
     /// - `Error::NotInitialized`: Contract has not been initialized.
     /// - `Error::Unauthorized`: Caller is not the admin.
+    /// - `Error::UpgradeAlreadyPending`: A proposal is already pending.
     /// - `Error::Overflow`: Arithmetic overflow calculating timelock ETA.
     pub fn propose_upgrade(env: Env, admin: Address, wasm_hash: BytesN<32>) -> Result<(), Error> {
         admin::propose_upgrade(env, admin, wasm_hash)
@@ -925,6 +930,10 @@ fn settle(
         return Err(Error::InvalidStatus);
     }
     if winner_bps > 10_000 {
+        return Err(Error::InvalidSplit);
+    }
+    // #271: a winner with a zero share is contradictory; reject it instead of ignoring the winner.
+    if winner.is_some() && winner_bps == 0 {
         return Err(Error::InvalidSplit);
     }
     let portion = fees::portion(b.amount, winner_bps)?;

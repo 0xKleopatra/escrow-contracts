@@ -640,34 +640,6 @@ fn upgrade_can_be_replaced_cancelled_and_delay_only_increased() {
 }
 
 #[test]
-fn upgrade_is_executable_only_inside_the_window() {
-    let c = Ctx::new();
-    let hash = c.env.deployer().upload_contract_wasm(WASM);
-    let delay = 90 * DAY + GRACE;
-    c.client.propose_upgrade(&c.admin, &hash);
-    let eta = c.now() + delay;
-    let expires_at = eta + delay;
-
-    c.set_time(eta - 1);
-    assert_eq!(
-        c.client.try_execute_upgrade(&c.admin).unwrap_err().unwrap(),
-        Error::UpgradeNotReady
-    );
-
-    c.set_time(expires_at);
-    assert_eq!(
-        c.client.try_execute_upgrade(&c.admin).unwrap_err().unwrap(),
-        Error::UpgradeExpired
-    );
-
-    // Re-proposing restarts both the timelock and the execution window.
-    c.client.propose_upgrade(&c.admin, &hash);
-    c.set_time(c.now() + delay);
-    c.client.execute_upgrade(&c.admin);
-    assert_eq!(c.client.get_config().admin, c.admin);
-}
-
-#[test]
 fn legacy_instance_token_is_read_until_rewritten_to_persistent_storage() {
     let c = Ctx::new();
     let legacy = Address::generate(&c.env);

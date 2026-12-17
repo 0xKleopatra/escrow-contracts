@@ -304,16 +304,6 @@ pub fn get_claim(env: &Env, id: u64) -> Option<ClaimRecord> {
     v
 }
 
-/// Reads a deferred claim without extending any TTL.
-pub fn peek_claim(env: &Env, id: u64) -> Option<ClaimRecord> {
-    read_persistent(env, &DataKey::Claim(id), false)
-}
-
-/// Reads the unclaimed credit total for a token without extending any TTL. Zero when unseen.
-pub fn peek_claimable_total(env: &Env, token: &Address) -> i128 {
-    read_persistent::<i128>(env, &DataKey::ClaimableTotal(token.clone()), false).unwrap_or(0)
-}
-
 pub fn set_claim(env: &Env, id: u64, r: &ClaimRecord) {
     let key = DataKey::Claim(id);
     env.storage().persistent().set(&key, r);
