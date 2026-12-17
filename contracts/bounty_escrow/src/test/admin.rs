@@ -750,6 +750,31 @@ fn withdraw_fees_auth_and_sweep() {
 }
 
 #[test]
+fn withdrawing_fees_preserves_deferred_winner_credit() {
+    let c = Ctx::new();
+    let normal = c.fund(1);
+    c.client.release(&c.maintainer, &normal, &c.winner);
+
+    let deferred = c.fund(2);
+    StellarAssetClient::new(&c.env, &c.token).set_authorized(&c.winner, &false);
+    let settlement = c.client.release(&c.maintainer, &deferred, &c.winner);
+    assert!(settlement.deferred);
+    assert_eq!(c.client.claimable_total(&c.token), 97 * UNIT);
+    assert_eq!(c.client.get_totals(&c.token).accrued_fees, 6 * UNIT);
+
+    StellarAssetClient::new(&c.env, &c.token).set_authorized(&c.winner, &true);
+    assert_eq!(c.client.withdraw_fees(&c.treasury, &c.token), 6 * UNIT);
+    assert_eq!(c.contract_bal(&c.token), 97 * UNIT);
+    c.client.claim(&c.winner, &deferred);
+
+    assert_eq!(c.bal(&c.token, &c.winner), 194 * UNIT);
+    assert_eq!(c.bal(&c.token, &c.treasury), 6 * UNIT);
+    assert_eq!(c.client.claimable_total(&c.token), 0);
+    assert_eq!(c.contract_bal(&c.token), 0);
+    c.assert_invariant(&c.token);
+}
+
+#[test]
 fn all_state_changing_entry_points_before_init_return_not_initialized() {
     let env = soroban_sdk::Env::default();
     env.mock_all_auths();

@@ -1,5 +1,6 @@
 use soroban_sdk::{
     testutils::{Address as _, Events as _},
+    token::StellarAssetClient,
     Address, BytesN, Event,
 };
 
@@ -69,6 +70,64 @@ fn resolve_full_to_winner() {
     assert_eq!(c.bal(&c.token, &c.maintainer), m0);
     assert_eq!(c.client.get_bounty(&id).status, Status::Resolved);
     assert_eq!(c.client.active_bounty(&REPO, &1), None);
+    c.assert_invariant(&c.token);
+}
+
+#[test]
+fn resolve_defers_failed_winner_transfer_until_claim() {
+    let c = Ctx::new();
+    let id = disputed(&c);
+    StellarAssetClient::new(&c.env, &c.token).set_authorized(&c.winner, &false);
+
+    let settlement = c
+        .client
+        .resolve(&c.arbiter, &id, &Some(c.winner.clone()), &10_000);
+
+    assert!(settlement.winner_deferred);
+    assert_eq!(settlement.winner_net, 97 * UNIT);
+    assert_eq!(
+        c.client.get_claim(&id),
+        Some(crate::ClaimRecord {
+            winner: c.winner.clone(),
+            net: 97 * UNIT,
+            claimed: false,
+        })
+    );
+    assert_eq!(c.client.claimable_total(&c.token), 97 * UNIT);
+    let totals = c.client.get_totals(&c.token);
+    assert_eq!(totals.funded, 100 * UNIT);
+    assert_eq!(totals.released_net, 0);
+    assert_eq!(totals.fees, 3 * UNIT);
+    assert_eq!(totals.accrued_fees, 3 * UNIT);
+    assert_eq!(totals.refunded, 0);
+    assert_eq!(totals.held, 0);
+    assert_eq!(c.contract_bal(&c.token), 100 * UNIT);
+    assert_eq!(
+        c.contract_bal(&c.token),
+        c.client.claimable_total(&c.token) + totals.accrued_fees
+    );
+
+    StellarAssetClient::new(&c.env, &c.token).set_authorized(&c.winner, &true);
+    c.client.claim(&c.winner, &id);
+
+    assert_eq!(c.bal(&c.token, &c.winner), 97 * UNIT);
+    assert_eq!(
+        c.client.get_claim(&id),
+        Some(crate::ClaimRecord {
+            winner: c.winner.clone(),
+            net: 97 * UNIT,
+            claimed: true,
+        })
+    );
+    assert_eq!(c.client.claimable_total(&c.token), 0);
+    let totals = c.client.get_totals(&c.token);
+    assert_eq!(totals.funded, 100 * UNIT);
+    assert_eq!(totals.released_net, 97 * UNIT);
+    assert_eq!(totals.fees, 3 * UNIT);
+    assert_eq!(totals.accrued_fees, 3 * UNIT);
+    assert_eq!(totals.refunded, 0);
+    assert_eq!(totals.held, 0);
+    assert_eq!(c.contract_bal(&c.token), 3 * UNIT);
     c.assert_invariant(&c.token);
 }
 

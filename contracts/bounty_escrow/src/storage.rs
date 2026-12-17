@@ -304,6 +304,10 @@ pub fn get_claim(env: &Env, id: u64) -> Option<ClaimRecord> {
     v
 }
 
+pub fn peek_claim(env: &Env, id: u64) -> Option<ClaimRecord> {
+    env.storage().persistent().get(&DataKey::Claim(id))
+}
+
 pub fn set_claim(env: &Env, id: u64, r: &ClaimRecord) {
     let key = DataKey::Claim(id);
     env.storage().persistent().set(&key, r);
@@ -334,6 +338,13 @@ pub fn get_claimable_total(env: &Env, token: &Address) -> i128 {
         }
         None => 0,
     }
+}
+
+pub fn peek_claimable_total(env: &Env, token: &Address) -> i128 {
+    env.storage()
+        .persistent()
+        .get(&DataKey::ClaimableTotal(token.clone()))
+        .unwrap_or(0)
 }
 
 pub fn set_claimable_total(env: &Env, token: &Address, v: i128) {
