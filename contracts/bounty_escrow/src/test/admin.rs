@@ -1,9 +1,9 @@
 use std::vec::Vec;
 
 use soroban_sdk::{
+    Address, BytesN,
     testutils::{Address as _, Events as _},
     token::StellarAssetClient,
-    Address, BytesN,
 };
 
 use super::setup::*;
@@ -700,36 +700,41 @@ fn totals_and_token_views_are_pure_for_unseen_and_removed_tokens() {
     assert_eq!(c.client.get_totals(&unseen), Totals::default());
     assert_eq!(c.client.get_token(&unseen), None);
     c.env.as_contract(&c.client.address, || {
-        assert!(!c
-            .env
-            .storage()
-            .persistent()
-            .has(&DataKey::Totals(unseen.clone())));
-        assert!(!c
-            .env
-            .storage()
-            .persistent()
-            .has(&DataKey::Token(unseen.clone())));
-        assert!(!c
-            .env
-            .storage()
-            .instance()
-            .has(&DataKey::Token(unseen.clone())));
+        assert!(
+            !c.env
+                .storage()
+                .persistent()
+                .has(&DataKey::Totals(unseen.clone()))
+        );
+        assert!(
+            !c.env
+                .storage()
+                .persistent()
+                .has(&DataKey::Token(unseen.clone()))
+        );
+        assert!(
+            !c.env
+                .storage()
+                .instance()
+                .has(&DataKey::Token(unseen.clone()))
+        );
     });
 
     c.client.remove_token(&c.admin, &c.token);
     assert_eq!(c.client.get_token(&c.token), None);
     c.env.as_contract(&c.client.address, || {
-        assert!(!c
-            .env
-            .storage()
-            .persistent()
-            .has(&DataKey::Token(c.token.clone())));
-        assert!(!c
-            .env
-            .storage()
-            .instance()
-            .has(&DataKey::Token(c.token.clone())));
+        assert!(
+            !c.env
+                .storage()
+                .persistent()
+                .has(&DataKey::Token(c.token.clone()))
+        );
+        assert!(
+            !c.env
+                .storage()
+                .instance()
+                .has(&DataKey::Token(c.token.clone()))
+        );
     });
 }
 
@@ -775,6 +780,31 @@ fn withdraw_fees_auth_and_sweep() {
     assert_eq!(withdrawn2, 3 * UNIT);
     assert_eq!(c.bal(&c.token, &c.treasury), 6 * UNIT);
     assert_eq!(c.client.get_totals(&c.token).accrued_fees, 0);
+}
+
+#[test]
+fn withdrawing_fees_preserves_deferred_winner_credit() {
+    let c = Ctx::new();
+    let normal = c.fund(1);
+    c.client.release(&c.maintainer, &normal, &c.winner);
+
+    let deferred = c.fund(2);
+    StellarAssetClient::new(&c.env, &c.token).set_authorized(&c.winner, &false);
+    let settlement = c.client.release(&c.maintainer, &deferred, &c.winner);
+    assert!(settlement.deferred);
+    assert_eq!(c.client.claimable_total(&c.token), 97 * UNIT);
+    assert_eq!(c.client.get_totals(&c.token).accrued_fees, 6 * UNIT);
+
+    StellarAssetClient::new(&c.env, &c.token).set_authorized(&c.winner, &true);
+    assert_eq!(c.client.withdraw_fees(&c.treasury, &c.token), 6 * UNIT);
+    assert_eq!(c.contract_bal(&c.token), 97 * UNIT);
+    c.client.claim(&c.winner, &deferred);
+
+    assert_eq!(c.bal(&c.token, &c.winner), 194 * UNIT);
+    assert_eq!(c.bal(&c.token, &c.treasury), 6 * UNIT);
+    assert_eq!(c.client.claimable_total(&c.token), 0);
+    assert_eq!(c.contract_bal(&c.token), 0);
+    c.assert_invariant(&c.token);
 }
 
 #[test]
