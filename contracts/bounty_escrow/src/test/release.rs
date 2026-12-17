@@ -118,15 +118,15 @@ fn release_keeps_working_while_paused() {
     c.client.pause(&c.admin);
     c.client.release(&c.maintainer, &id, &c.winner);
     assert_eq!(c.client.get_bounty(&id).status, Status::Released);
-    let blocked = c.client.try_fund_bounty(
-        &c.maintainer,
-        &REPO,
-        &2,
-        &c.token,
-        &UNIT,
-        &(c.now() + 7 * DAY),
-        &true,
-    );
+    let blocked = c.client.try_fund_bounty(&crate::FundBountyParams {
+        maintainer: c.maintainer.clone(),
+        repo_id: REPO,
+        issue: 2,
+        token: c.token.clone(),
+        amount: UNIT,
+        deadline: c.now() + 7 * DAY,
+        relayer_allowed: true,
+    });
     assert_eq!(blocked.unwrap_err().unwrap(), Error::Paused);
 }
 

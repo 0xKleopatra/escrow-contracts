@@ -282,6 +282,9 @@ Ledgers are ~5 s (17,280/day). Persistent entries and the instance are extended 
 ## Known gaps
 `upgrade` test needs the wasm built first (`./scripts/build.sh` before `cargo test`, as CI does).
 
+## Dispute timeout (#291)
+`expire_dispute` reads the **live** `dispute_timeout`, not a value snapshotted when the dispute opened. A `set_dispute_timeout` call therefore moves the expiry of disputes that are already open: shortening it can make an open dispute expirable at once, and lengthening it delays expiry. This is deliberate. The timeout is a liveness backstop for a missing arbiter, and the admin needs to be able to unstick or extend disputes that are already open. It also avoids a `DisputeRecord` storage migration. Unlike `grace_secs` (#163), the timeout does not affect who gets paid, only when a dispute falls back to `Open`. Covered by `set_dispute_timeout_moves_expiry_of_open_disputes`.
+
 ## Grace snapshot migration note (#163)
 `Bounty` now stores `grace_secs` (snapshotted at funding time). Bounties written to the deployed testnet contract before this change do not have this field; they will deserialise with a default of `0` for the missing value because Soroban's XDR codec fills absent trailing fields with their zero value. This means any pre-existing testnet bounty will read `grace_secs == 0` and become immediately refundable once its deadline passes (zero grace window). **Action required before mainnet:** migrate existing open bounties by re-funding them, or note in the deployment documentation that the testnet state is considered legacy and all open bounties should be settled before the upgrade is applied.
 

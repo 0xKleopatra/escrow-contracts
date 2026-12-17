@@ -270,6 +270,54 @@ fn top_up_limit_reached_on_eleventh_top_up() {
     assert_eq!(r.unwrap_err().unwrap(), Error::TopUpLimitReached);
 }
 
+// ── top_up flows into every settlement path (#296) ──────────────────────────
+
+#[test]
+fn top_up_then_release_takes_fee_on_total() {
+    let c = Ctx::new();
+    let id = c.fund(1);
+    c.client.top_up(&c.maintainer, &id, &(100 * UNIT));
+    assert_eq!(c.client.get_bounty(&id).amount, 200 * UNIT);
+    c.client.release(&c.maintainer, &id, &c.winner);
+    // 3% of 200 = 6
+    assert_eq!(c.bal(&c.token, &c.winner), 194 * UNIT);
+    assert_eq!(c.client.get_totals(&c.token).accrued_fees, 6 * UNIT);
+    assert_eq!(c.contract_bal(&c.token), 6 * UNIT);
+    c.assert_invariant(&c.token);
+}
+
+#[test]
+fn top_up_then_refund_returns_total() {
+    let c = Ctx::new();
+    let before = c.bal(&c.token, &c.maintainer);
+    let id = c.fund(1);
+    c.client.top_up(&c.maintainer, &id, &(100 * UNIT));
+    c.set_time(c.client.refundable_at(&id));
+    assert_eq!(c.client.refund(&c.maintainer, &id).amount, 200 * UNIT);
+    assert_eq!(c.bal(&c.token, &c.maintainer), before);
+    assert_eq!(c.contract_bal(&c.token), 0);
+    c.assert_invariant(&c.token);
+}
+
+#[test]
+fn top_up_then_resolve_half_splits_total() {
+    let c = Ctx::new();
+    let id = c.fund(1);
+    c.client.top_up(&c.maintainer, &id, &(100 * UNIT));
+    c.client.open_dispute(&c.arbiter, &id);
+    let m0 = c.bal(&c.token, &c.maintainer);
+    let s = c
+        .client
+        .resolve(&c.arbiter, &id, &Some(c.winner.clone()), &5_000);
+    // portion 100 of 200, fee 3, winner 97, maintainer 100
+    assert_eq!(s.winner_net, 97 * UNIT);
+    assert_eq!(s.fee, 3 * UNIT);
+    assert_eq!(s.maintainer_amount, 100 * UNIT);
+    assert_eq!(c.bal(&c.token, &c.winner), 97 * UNIT);
+    assert_eq!(c.bal(&c.token, &c.maintainer), m0 + 100 * UNIT);
+    c.assert_invariant(&c.token);
+}
+
 // ── Deadline window property test (#106) ─────────────────────────────────────
 
 mod deadline_window {

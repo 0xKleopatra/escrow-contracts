@@ -182,3 +182,46 @@ fn terminal_bounties_do_not_bump_on_read() {
     // Reading terminal bounty must NOT bump TTL (rent stays bounded)
     assert_eq!(ttl_after_read, ttl_before_read);
 }
+
+/// #293: a mixed list of open, terminal, unknown and duplicate ids succeeds;
+/// only open bounties are extended and terminal ones keep their TTL.
+#[test]
+fn bump_mixed_list_extends_only_open_bounties() {
+    let c = Ctx::new();
+    let contract_id = c.client.address.clone();
+    let open = c.fund(401);
+    let disputed = c.fund(402);
+    c.client.open_dispute(&c.arbiter, &disputed);
+    let released = c.fund(403);
+    c.client.release(&c.maintainer, &released, &c.winner);
+    let unknown = 9_999u64;
+
+    c.env.ledger().with_mut(|li| {
+        li.sequence_number += 60 * DAY_LEDGERS;
+        li.timestamp += 60 * DAY;
+    });
+
+    let ttl = |id: u64| {
+        c.env.as_contract(&contract_id, || {
+            c.env
+                .storage()
+                .persistent()
+                .get_ttl(&DataKey::BountyTerms(id))
+        })
+    };
+    let released_before = ttl(released);
+    assert!(ttl(open) <= 60 * DAY_LEDGERS + 10);
+    assert!(ttl(disputed) <= 60 * DAY_LEDGERS + 10);
+
+    let ids = vec![
+        &c.env, open, released, unknown, open, disputed, released, unknown,
+    ];
+    assert_eq!(c.client.try_bump(&ids), Ok(Ok(())));
+
+    assert!(ttl(open) >= 120 * DAY_LEDGERS);
+    assert!(ttl(disputed) >= 120 * DAY_LEDGERS);
+    assert_eq!(ttl(released), released_before);
+    assert!(c.client.try_get_bounty(&unknown).is_err());
+    assert_eq!(c.client.get_bounty(&open).status, Status::Open);
+    assert_eq!(c.client.get_bounty(&released).status, Status::Released);
+}
