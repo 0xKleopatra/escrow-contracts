@@ -225,4 +225,11 @@ pub enum Error {
     /// Entry points: `set_token`
     /// Recovery: Validate token configuration form; ensure minimum deposit is positive and maximum deposit is greater than or equal to minimum.
     InvalidLimits = 31,
+
+    /// A pending upgrade proposal already exists, so a new one cannot be proposed.
+    ///
+    /// Code: 32
+    /// Entry points: `propose_upgrade`
+    /// Recovery: Show the pending upgrade and its ETA; ask the admin to execute or cancel it before proposing a replacement.
+    UpgradeAlreadyPending = 32,
 }

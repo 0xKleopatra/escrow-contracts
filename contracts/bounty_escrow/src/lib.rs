@@ -785,10 +785,13 @@ impl BountyEscrow {
     /// # Checks
     /// - Caller must be the configured contract admin.
     /// - Computes execution ETA as `now + upgrade_delay`.
+    /// - Rejects the proposal if an upgrade is already pending; the existing proposal is kept unchanged.
+    ///   Cancel it with `cancel_upgrade` first, then propose again.
     ///
     /// # Errors
     /// - `Error::NotInitialized`: Contract has not been initialized.
     /// - `Error::Unauthorized`: Caller is not the admin.
+    /// - `Error::UpgradeAlreadyPending`: A proposal is already pending.
     /// - `Error::Overflow`: Arithmetic overflow calculating timelock ETA.
     pub fn propose_upgrade(env: Env, admin: Address, wasm_hash: BytesN<32>) -> Result<(), Error> {
         admin::propose_upgrade(env, admin, wasm_hash)

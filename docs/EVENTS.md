@@ -595,6 +595,7 @@ Emitted when the contract is resumed via `unpause`.
 Emitted when an admin initiates a timelocked contract upgrade via `propose_upgrade`.
 
 - **Fires when:** A new Wasm bytecode hash is staged for deployment subject to the timelock delay.
+- **Sequence:** Only one proposal can be pending. A `propose_upgrade` call made while one is pending fails with `UpgradeAlreadyPending` (32) and emits nothing; the existing proposal keeps its original `eta`. To replace it, call `cancel_upgrade` (emits `upgrade_cancelled`), then `propose_upgrade` (emits `upgrade_proposed`).
 - **Topics:**
   - `topics[0]`: `Symbol("bounty")`
   - `topics[1]`: `Symbol("upgrade_proposed")`
