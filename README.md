@@ -43,7 +43,7 @@ decides *whether a payment is allowed at all*, and that is the part you should a
 | | |
 |---|---|
 | **Deployed on testnet** | [`CCEKBPYC…ZF3J4RKN`](https://stellar.expert/explorer/testnet/contract/CCEKBPYCWKNTXIQLXJHVAF7RYGUZZ6MITA7VVJBOK5BHXUO44ELZ4F4V) |
-| **Size** | 32,783 bytes of Wasm (40 KiB CI gate), 45 entry points |
+| **Size** | 32,783 bytes of Wasm (40 KiB CI gate), 52 entry points |
 | **Tests** | 63, including a property test of the funds invariant |
 | **Built with** | Rust 1.99.1 · `soroban-sdk` 29.0.1 · target `wasm32v1-none` |
 | **Audited** | ❌ **No.** See [Before mainnet](#before-mainnet). |
@@ -146,12 +146,13 @@ Example: `FEE_BPS=500 GRACE_SECS=86400 ./scripts/deploy-testnet.sh`
 | `extend_deadline(maintainer, bounty_id, new_deadline)` | maintainer only | Status is `Open` · `new_deadline > deadline` (extend only) · `new_deadline ≤ now + max_duration`. Emits `deadline_extended`. |
 | `top_up(maintainer, bounty_id, extra)` | maintainer only | Status is `Open` · `extra > 0` · not paused · token still allowlisted · new total ≤ the token's `max_amount` · at most 10 top-ups per bounty. The fee snapshot does not change. Emits `topped_up`. |
 | `expire_dispute(caller, bounty_id)` | anyone | Status is `Disputed` · `now ≥ opened_at + dispute_timeout`. Returns the bounty to `Open`. A bounty can be disputed only once. Emits `dispute_expired`. |
+| `get_dispute(bounty_id)` | anyone | Returns the dispute record and its expiry timestamp, or `None`; does not extend storage TTL. |
 | `claim(winner, bounty_id)` | the winner of a deferred payout | A claim exists · it is unclaimed · the caller is the recorded winner. Pays the deferred net. Emits `claimed`. |
 | `set_dispute_timeout(admin, secs)` | admin | `secs > 0`. Defaults to 14 days until set. |
 
 ### Reading
 
-`get_bounty(id)` · `active_bounty(repo_id, issue)` · `get_config()` · `get_totals(token)` · `get_token(token)` — all public, no auth.
+`get_bounty(id)` · `get_bounty_status(id)` · `active_bounty(repo_id, issue)` · `get_config()` · `get_totals(token)` · `get_token(token)` · `token_balance(token)` — all public, no auth.
 
 ### Administration
 
