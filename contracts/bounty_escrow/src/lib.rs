@@ -15,15 +15,15 @@ extern crate std;
 mod test;
 
 use soroban_sdk::{
-    contract, contractimpl, symbol_short, token, Address, BytesN, ContractExecutable, Env, Symbol,
-    Vec,
+    Address, BytesN, ContractExecutable, Env, Symbol, Vec, contract, contractimpl, symbol_short,
+    token,
 };
 
 pub use errors::Error;
 use math::{add, sub};
 pub use types::{
-    Bounty, Config, DataKey, FundBountyParams, InitParams, SplitPayout, Status, TokenLimits,
-    ClaimRecord, Totals, WinnerShare,
+    Bounty, ClaimRecord, Config, DataKey, FundBountyParams, InitParams, SplitPayout, Status,
+    TokenLimits, Totals, WinnerShare,
 };
 use types::{
     DisputeRecord, PendingUpgrade, RefundSettlement, RelayerLimit, ReleaseSettlement,
@@ -494,6 +494,11 @@ impl BountyEscrow {
         bounty::get_bounty(env, id)
     }
 
+    /// Returns only bounty status and winner without extending the bounty-state TTL.
+    pub fn get_bounty_status(env: Env, id: u64) -> Result<(Status, Option<Address>), Error> {
+        bounty::get_bounty_status(env, id)
+    }
+
     /// Returns the active bounty for an issue without extending any storage TTL.
     pub fn get_bounty_by_issue(env: Env, repo_id: u64, issue: u64) -> Option<Bounty> {
         bounty::get_bounty_by_issue(env, repo_id, issue)
@@ -539,6 +544,11 @@ impl BountyEscrow {
     /// Returns zeroed totals if no operations have occurred for the token; never reverts.
     pub fn get_totals(env: Env, token: Address) -> Totals {
         bounty::get_totals(env, token)
+    }
+
+    /// Returns the contract's actual token balance and its expected accounted balance.
+    pub fn token_balance(env: Env, token: Address) -> Result<(i128, i128), Error> {
+        bounty::token_balance(env, token)
     }
 
     /// Returns allowlist limits (minimum and maximum deposit bounds) for a token address.
@@ -895,6 +905,15 @@ impl BountyEscrow {
         bounty::quote_release(env, bounty_id)
     }
 
+    /// Read-only fee and per-winner payout preview for a split release.
+    pub fn quote_release_split(
+        env: Env,
+        bounty_id: u64,
+        winners: Vec<WinnerShare>,
+    ) -> Result<(i128, Vec<SplitPayout>), Error> {
+        bounty::quote_release_split(env, bounty_id, winners)
+    }
+
     /// Read-only fee and split preview for resolve using the bounty's snapshotted fee_bps.
     pub fn quote_resolve(
         env: Env,
@@ -963,10 +982,10 @@ fn settle(
         match &winner {
             None => return Err(Error::InvalidSplit),
             Some(w) if *w == b.maintainer || *w == env.current_contract_address() => {
-                return Err(Error::SelfPayout)
+                return Err(Error::SelfPayout);
             }
             Some(w) if *w == cfg.arbiter || *w == cfg.treasury => {
-                return Err(Error::ConflictOfInterest)
+                return Err(Error::ConflictOfInterest);
             }
             Some(_) => {}
         }

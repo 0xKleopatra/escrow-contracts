@@ -1,7 +1,7 @@
 use soroban_sdk::{
+    Address, Env,
     testutils::{Address as _, Ledger},
     token::{StellarAssetClient, TokenClient},
-    Address, Env,
 };
 
 use crate::{BountyEscrow, BountyEscrowClient};

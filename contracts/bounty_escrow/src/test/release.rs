@@ -1,4 +1,4 @@
-use soroban_sdk::{testutils::Address as _, token::StellarAssetClient, Address, Vec as SVec};
+use soroban_sdk::{Address, Vec as SVec, testutils::Address as _, token::StellarAssetClient};
 
 use super::setup::*;
 use crate::{Error, Status, WinnerShare};
@@ -384,9 +384,22 @@ fn deferred_claim_succeeds_once_and_rejects_second_claim() {
     let settlement = c.client.release(&c.maintainer, &id, &c.winner);
     assert!(settlement.deferred);
 
+    let record_before = c.client.get_claim(&id).unwrap();
+    let total_before = c.client.claimable_total(&c.token);
+    let balance_before = c.contract_bal(&c.token);
+    let stranger = Address::generate(&c.env);
+    assert_eq!(
+        c.client.try_claim(&stranger, &id).unwrap_err().unwrap(),
+        Error::Unauthorized
+    );
+    assert_eq!(c.client.get_claim(&id), Some(record_before.clone()));
+    assert_eq!(c.client.claimable_total(&c.token), total_before);
+    assert_eq!(c.contract_bal(&c.token), balance_before);
+
     StellarAssetClient::new(&c.env, &c.token).set_authorized(&c.winner, &true);
     c.client.claim(&c.winner, &id);
     assert_eq!(c.bal(&c.token, &c.winner), 97 * UNIT);
+    assert_eq!(c.client.claimable_total(&c.token), 0);
 
     let r = c.client.try_claim(&c.winner, &id);
     assert_eq!(r.unwrap_err().unwrap(), Error::AlreadyClaimed);
@@ -431,7 +444,11 @@ fn set_relayer_limit_rejects_zero_window_and_zero_cap() {
 #[test]
 fn set_relayer_limit_is_admin_only() {
     let c = Ctx::new();
-    for caller in [c.maintainer.clone(), c.relayer.clone(), Address::generate(&c.env)] {
+    for caller in [
+        c.maintainer.clone(),
+        c.relayer.clone(),
+        Address::generate(&c.env),
+    ] {
         assert_eq!(
             c.client
                 .try_set_relayer_limit(&caller, &c.token, &DAY, &(100 * UNIT))
