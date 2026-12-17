@@ -294,6 +294,7 @@ impl BountyEscrow {
     /// - Bounty status must be `Status::Disputed`.
     /// - `winner_bps` must be `<= 10_000` (100%).
     /// - If `winner_bps > 0`, a `winner` address is required and cannot be maintainer, contract, arbiter, or treasury.
+    /// - If `winner_bps == 0`, `winner` must be `None`.
     /// - Platform fee is deducted from the winner's portion; remainder reverts to maintainer.
     /// - If winner token transfer fails, net portion is deferred to `claim`.
     /// - Operates even when the contract is paused.
@@ -303,7 +304,7 @@ impl BountyEscrow {
     /// - `Error::BountyNotFound`: Bounty does not exist.
     /// - `Error::Unauthorized`: Caller is not the configured arbiter.
     /// - `Error::InvalidStatus`: Bounty status is not `Status::Disputed`.
-    /// - `Error::InvalidSplit`: `winner_bps > 10_000` or `winner_bps > 0` with `None` winner.
+    /// - `Error::InvalidSplit`: `winner_bps > 10_000`, `winner_bps > 0` with `None` winner, or `winner_bps == 0` with a `Some` winner.
     /// - `Error::SelfPayout`: Winner is the maintainer or contract address.
     /// - `Error::ConflictOfInterest`: Arbiter designated itself or the treasury as winner.
     /// - `Error::Overflow`: Arithmetic overflow calculating portions, fees, or totals.
@@ -331,7 +332,7 @@ impl BountyEscrow {
     /// - `Error::BountyNotFound`: Bounty does not exist.
     /// - `Error::Unauthorized`: Caller is not the configured arbiter.
     /// - `Error::InvalidStatus`: Bounty status is not `Status::Disputed`.
-    /// - `Error::InvalidSplit`: `winner_bps > 10_000` or `winner_bps > 0` with `None` winner.
+    /// - `Error::InvalidSplit`: `winner_bps > 10_000`, `winner_bps > 0` with `None` winner, or `winner_bps == 0` with a `Some` winner.
     /// - `Error::SelfPayout`: Winner is the maintainer or contract address.
     /// - `Error::ConflictOfInterest`: Arbiter designated itself or the treasury as winner.
     /// - `Error::Overflow`: Arithmetic overflow calculating portions, fees, or totals.
@@ -899,6 +900,10 @@ fn settle(
         return Err(Error::InvalidStatus);
     }
     if winner_bps > 10_000 {
+        return Err(Error::InvalidSplit);
+    }
+    // #271: a winner with a zero share is contradictory; reject it instead of ignoring the winner.
+    if winner.is_some() && winner_bps == 0 {
         return Err(Error::InvalidSplit);
     }
     let portion = fees::portion(b.amount, winner_bps)?;
