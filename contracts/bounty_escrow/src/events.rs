@@ -43,6 +43,8 @@ pub struct ReleasedSplit {
     pub payouts: Vec<SplitPayout>,
     pub fee: i128,
     pub caller: Address,
+    /// Winners whose transfer failed; each can collect with `claim`.
+    pub deferred: Vec<Address>,
 }
 
 #[contractevent(topics = ["bounty", "refunded"])]

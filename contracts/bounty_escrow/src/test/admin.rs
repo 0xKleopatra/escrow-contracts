@@ -162,6 +162,7 @@ fn set_admin_needs_both_auths() {
     );
 }
 
+#[cfg(feature = "direct-upgrade")]
 #[test]
 fn old_admin_loses_every_admin_entry_point_after_handover() {
     let c = Ctx::new();

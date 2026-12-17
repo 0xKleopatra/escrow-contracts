@@ -328,6 +328,21 @@ pub(crate) fn withdraw_fees(env: Env, caller: Address, token: Address) -> Result
     Ok(amount)
 }
 
+pub(crate) fn pending_upgrade(env: Env) -> Option<PendingUpgrade> {
+    storage::pending_upgrade(&env)
+}
+
+/// Same fallback as `propose_upgrade`: the stored delay, or the window derived from the config.
+pub(crate) fn upgrade_delay(env: Env) -> Result<u64, Error> {
+    let cfg = storage::get_config(&env)?;
+    let window = cfg
+        .max_duration_secs
+        .checked_add(cfg.grace_secs)
+        .ok_or(Error::Overflow)?;
+    Ok(storage::upgrade_delay(&env, window))
+}
+
+#[cfg(feature = "direct-upgrade")]
 pub(crate) fn upgrade(env: Env, admin: Address, wasm_hash: BytesN<32>) -> Result<(), Error> {
     require_admin(&env, &admin)?;
     env.deployer()

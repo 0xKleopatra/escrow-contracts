@@ -310,6 +310,21 @@ pub fn set_claim(env: &Env, id: u64, r: &ClaimRecord) {
     bump_persistent(env, &key);
 }
 
+pub fn get_split_claim(env: &Env, id: u64, winner: &Address) -> Option<ClaimRecord> {
+    let key = DataKey::SplitClaim(id, winner.clone());
+    let v = env.storage().persistent().get(&key);
+    if v.is_some() {
+        bump_persistent(env, &key);
+    }
+    v
+}
+
+pub fn set_split_claim(env: &Env, id: u64, winner: &Address, r: &ClaimRecord) {
+    let key = DataKey::SplitClaim(id, winner.clone());
+    env.storage().persistent().set(&key, r);
+    bump_persistent(env, &key);
+}
+
 pub fn get_claimable_total(env: &Env, token: &Address) -> i128 {
     let key = DataKey::ClaimableTotal(token.clone());
     match env.storage().persistent().get(&key) {
@@ -328,7 +343,12 @@ pub fn set_claimable_total(env: &Env, token: &Address, v: i128) {
 }
 
 pub fn get_relayer_limit(env: &Env, token: &Address) -> Option<RelayerLimit> {
+    // Instance storage shares the contract TTL, so an idle relayer cannot let the cap lapse.
     let key = DataKey::RelayerLimit(token.clone());
+    if let Some(limit) = env.storage().instance().get(&key) {
+        return Some(limit);
+    }
+    // Legacy deployments kept the limit in persistent storage; keep reading it.
     let value = env.storage().persistent().get(&key);
     if value.is_some() {
         bump_persistent(env, &key);
@@ -338,8 +358,8 @@ pub fn get_relayer_limit(env: &Env, token: &Address) -> Option<RelayerLimit> {
 
 pub fn set_relayer_limit(env: &Env, token: &Address, limit: &RelayerLimit) {
     let key = DataKey::RelayerLimit(token.clone());
-    env.storage().persistent().set(&key, limit);
-    bump_persistent(env, &key);
+    env.storage().instance().set(&key, limit);
+    bump_instance(env);
 }
 
 pub fn get_relayer_usage(env: &Env, token: &Address) -> RelayerUsage {
