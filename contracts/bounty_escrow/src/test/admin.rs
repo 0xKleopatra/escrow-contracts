@@ -755,6 +755,55 @@ fn withdraw_fees_auth_and_sweep() {
 }
 
 #[test]
+fn withdraw_fees_keeps_separate_token_balances() {
+    let c = Ctx::new();
+    let first = c.fund(1);
+    let second = c.client.fund_bounty(&crate::FundBountyParams {
+        maintainer: c.maintainer.clone(),
+        repo_id: REPO,
+        issue: 2,
+        token: c.token2.clone(),
+        amount: 100 * UNIT,
+        deadline: c.now() + 7 * DAY,
+        relayer_allowed: true,
+    });
+    c.client.release(&c.maintainer, &first, &c.winner);
+    c.client.release(&c.maintainer, &second, &c.winner);
+
+    assert_eq!(c.client.get_totals(&c.token).accrued_fees, 3 * UNIT);
+    assert_eq!(c.client.get_totals(&c.token2).accrued_fees, 3 * UNIT);
+    assert_eq!(c.client.withdraw_fees(&c.admin, &c.token), 3 * UNIT);
+
+    assert_eq!(c.client.get_totals(&c.token).accrued_fees, 0);
+    assert_eq!(c.client.get_totals(&c.token2).accrued_fees, 3 * UNIT);
+    assert_eq!(c.contract_bal(&c.token2), 3 * UNIT);
+
+    let event_a = crate::events::FeesWithdrawn {
+        token: c.token.clone(),
+        treasury: c.treasury.clone(),
+        amount: 3 * UNIT,
+    }
+    .to_xdr(&c.env, &c.client.address);
+    let event_b = crate::events::FeesWithdrawn {
+        token: c.token2.clone(),
+        treasury: c.treasury.clone(),
+        amount: 3 * UNIT,
+    }
+    .to_xdr(&c.env, &c.client.address);
+    let events = c.env.events().all().events();
+    assert!(events.contains(&event_a));
+    assert!(!events.contains(&event_b));
+
+    assert_eq!(c.client.withdraw_fees(&c.treasury, &c.token2), 3 * UNIT);
+    assert!(c
+        .env
+        .events()
+        .all()
+        .events()
+        .contains(&event_b));
+}
+
+#[test]
 fn all_state_changing_entry_points_before_init_return_not_initialized() {
     let env = soroban_sdk::Env::default();
     env.mock_all_auths();

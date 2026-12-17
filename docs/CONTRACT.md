@@ -158,8 +158,10 @@ must authorise the exact handoff.
 | `refundable_at(id) -> u64` | none | returns unix timestamp at which bounty becomes refundable (`deadline + grace_secs`) |
 | `open_dispute(caller, id)` | maintainer or arbiter | Open only; freezes release and refund. One dispute per bounty (`DisputeAlreadyUsed`). |
 | `expire_dispute(caller, id)` | anyone | Disputed only; `now >= opened_at + dispute_timeout` (`DisputeNotExpired`). Returns the bounty to `Open` with no judgement. Default timeout 14 days. |
+| `get_dispute(id) -> Result<Option<(DisputeRecord, expires_at)>, Error>` | none | read only, non-bumping. Returns the dispute record and expiry using the current timeout; `None` if no dispute exists; `Overflow` if the timestamp cannot be represented (#279). |
 | `extend_deadline(maintainer, id, new_deadline)` | maintainer | Open only; `new_deadline > deadline` and `<= now + max_duration` (`InvalidDeadline`). Emits `deadline_extended`. |
 | `top_up(maintainer, id, extra)` | maintainer | Open only; `Paused`, `TokenNotAllowed` if the token was removed, `AmountTooSmall` if `extra <= 0`, `AmountTooLarge` if the new total exceeds the token's `max_amount`, `TopUpLimitReached` after 10 top-ups. The fee snapshot is unchanged. Emits `topped_up`. |
+| `top_ups_used(id) -> u32` | none | read only, non-bumping; number of recorded top-ups, or `0` for an unknown bounty (#280). |
 | `claim(winner, id)` | the recorded winner | A deferred payout must exist (`NothingToClaim`), be unclaimed (`AlreadyClaimed`), and belong to the caller (`Unauthorized`). Pays the net. Emits `claimed`. |
 | `get_claim(id) -> Option<ClaimRecord>` | none | read only, non-bumping (no TTL extension). Returns `None` when no deferred payout was ever recorded for the bounty; otherwise `{ winner, net, claimed }`, with `claimed == true` once `claim` has paid it (#275). |
 | `claimable_total(token) -> i128` | none | read only, non-bumping. Sum of unclaimed deferred winner credits for the token; `0` for unseen tokens. Never reverts (#276). |
@@ -172,6 +174,8 @@ must authorise the exact handoff.
 | `pause`, `unpause` | admin | blocks `fund_bounty` only |
 | `set_dispute_timeout(admin, secs)`, `get_dispute_timeout()` | admin / none | configure and inspect dispute expiry timeout window |
 | `set_relayer_limit(admin, token, window_secs, cap)` | admin | configure per-token rolling rate limits on relayer releases |
+| `get_relayer_limit(token) -> Option<RelayerLimit>` | none | read-only, non-bumping configured per-token window and cap |
+| `relayer_remaining(token) -> Option<RelayerQuota>` | none | read-only, non-bumping current usage, remaining cap, and reset timestamp; expired windows report zero usage (#277) |
 | `set_upgrade_delay(admin, delay)` | admin | configure timelock delay for contract bytecode upgrades |
 | `pending_upgrade()`, `upgrade_delay()` | none | inspect the pending upgrade proposal and active timelock delay |
 | `propose_upgrade`, `execute_upgrade`, `cancel_upgrade` | admin | proposal waits at least `max_duration + grace`; delay can only increase. Execution window is `eta` to `eta + delay`; `execute_upgrade` returns `UpgradeExpired` after it, so an expired proposal must be re-proposed (#264). a new proposal is rejected while one is pending (`UpgradeAlreadyPending`). Emits `upgrade_proposed`, `upgraded`, or `upgrade_cancelled`. |
@@ -204,7 +208,7 @@ AlreadyInitialized=1 NotInitialized=2 Unauthorized=3 Paused=4 TokenNotAllowed=5 
 | 13 | `SelfPayout` | The recipient (winner) address matches the maintainer or the contract address. | `release`, `release_split`, `resolve`, `resolve_with_evidence` | Show validation error blocking submission; inform caller that maintainer or contract cannot be designated as winner. |
 | 14 | `InvalidSplit` | Winner share percentages do not sum to exactly 10,000 bps (100%), `winner_bps > 10_000`, or winner address is missing when percentage is positive. | `release_split`, `resolve`, `resolve_with_evidence` | Recalculate and validate split percentages in the form, ensuring total equals 100% and winner address is supplied. |
 | 15 | `InvalidFee` | Configured fee basis points exceed the maximum allowable ceiling (1,000 bps = 10%). | `init`, `set_fee` | Constrain the fee percentage input between 0% and 10% (0–1,000 bps) and alert admin if out of range. |
-| 16 | `Overflow` | Mathematical overflow occurred during fee calculation, basis points split, timestamp arithmetic, or balance accounting. | Internal math across funding, releases, splits, refunds, and timelocks | Report an unexpected arithmetic overflow error; advise reviewing input numbers or contacting technical support. |
+| 16 | `Overflow` | Mathematical overflow occurred during fee calculation, basis points split, timestamp arithmetic, or balance accounting. | `get_dispute`; internal math across funding, releases, splits, refunds, and timelocks | Report an unexpected arithmetic overflow error; advise reviewing input numbers or contacting technical support. |
 | 17 | `RelayerNotAllowed` | Automated relayer release attempted on a bounty where maintainer opted out (`relayer_allowed == false`). | `release`, `release_split` | Inform contributor/relayer that automated release is disabled for this bounty; prompt maintainer to sign the release directly. |
 | 18 | `TopUpLimitReached` | Bounty has already reached the maximum limit of 10 top-up deposits. | `top_up` | Disable top-up button; explain that at most 10 top-ups are permitted per bounty to conserve on-chain storage. |
 | 19 | `DisputeNotExpired` | Attempted to expire a dispute before the configured dispute timeout window has elapsed. | `expire_dispute` | Display a countdown timer showing when the dispute reaches its expiration timestamp. |
