@@ -252,12 +252,87 @@ fn measure_upgrade() -> Measurement {
     record("upgrade", &c)
 }
 
+fn measure_release_split() -> Measurement {
+    let c = Ctx::new();
+    let id = c.fund(1);
+    let shares = vec![
+        crate::WinnerShare {
+            winner: c.winner.clone(),
+            share_bps: 5_000,
+        },
+        crate::WinnerShare {
+            winner: Address::generate(&c.env),
+            share_bps: 5_000,
+        },
+    ];
+    c.client.release_split(&c.maintainer, &id, &shares);
+    record("release_split", &c)
+}
+
+fn measure_claim() -> Measurement {
+    let c = Ctx::new();
+    let id = c.fund(1);
+    c.client.release(&c.maintainer, &id, &c.winner);
+    c.client.claim(&c.winner, &id);
+    record("claim", &c)
+}
+
+fn measure_bump() -> Measurement {
+    let c = Ctx::new();
+    let id1 = c.fund(1);
+    let id2 = c.fund(2);
+    let ids = vec![id1, id2];
+    c.client.bump(&ids);
+    record("bump", &c)
+}
+
+fn measure_withdraw_fees() -> Measurement {
+    let c = Ctx::new();
+    let id = c.fund(1);
+    c.client.release(&c.maintainer, &id, &c.winner);
+    c.client.withdraw_fees(&c.treasury, &c.token);
+    record("withdraw_fees", &c)
+}
+
+fn measure_set_upgrade_delay() -> Measurement {
+    let c = Ctx::new();
+    c.client.set_upgrade_delay(&c.admin, &(7 * DAY));
+    record("set_upgrade_delay", &c)
+}
+
+fn measure_propose_upgrade() -> Measurement {
+    let c = Ctx::new();
+    c.client.set_upgrade_delay(&c.admin, &(7 * DAY));
+    let hash = c.env.deployer().upload_contract_wasm(WASM);
+    c.client.propose_upgrade(&c.admin, &hash);
+    record("propose_upgrade", &c)
+}
+
+fn measure_execute_upgrade() -> Measurement {
+    let c = Ctx::new();
+    c.client.set_upgrade_delay(&c.admin, &0);
+    let hash = c.env.deployer().upload_contract_wasm(WASM);
+    c.client.propose_upgrade(&c.admin, &hash);
+    c.client.execute_upgrade(&c.admin);
+    record("execute_upgrade", &c)
+}
+
+fn measure_cancel_upgrade() -> Measurement {
+    let c = Ctx::new();
+    c.client.set_upgrade_delay(&c.admin, &(7 * DAY));
+    let hash = c.env.deployer().upload_contract_wasm(WASM);
+    c.client.propose_upgrade(&c.admin, &hash);
+    c.client.cancel_upgrade(&c.admin);
+    record("cancel_upgrade", &c)
+}
+
 fn measurements() -> Vec<Measurement> {
     vec![
         measure_init(),
         measure_fund(),
         measure_release(true),
         measure_release(false),
+        measure_release_split(),
         measure_refund(),
         measure_open_dispute(),
         measure_resolve("resolve_split", 7_000, false),
@@ -266,6 +341,9 @@ fn measurements() -> Vec<Measurement> {
         measure_top_up(),
         measure_extend_deadline(),
         measure_expire_dispute(),
+        measure_claim(),
+        measure_bump(),
+        measure_withdraw_fees(),
         measure_set_token(),
         measure_remove_token(),
         measure_set_fee(),
@@ -278,6 +356,10 @@ fn measurements() -> Vec<Measurement> {
         measure_pause(),
         measure_unpause(),
         measure_set_dispute_timeout(),
+        measure_set_upgrade_delay(),
+        measure_propose_upgrade(),
+        measure_execute_upgrade(),
+        measure_cancel_upgrade(),
         measure_upgrade(),
     ]
 }

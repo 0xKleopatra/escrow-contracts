@@ -1,0 +1,15 @@
+[package]
+name = "bounty_escrow_fuzz"
+version = "0.1.0"
+publish = false
+edition = "2021"
+
+[dependencies]
+libfuzzer-sys = "0.4"
+bounty_escrow = { path = "contracts/bounty_escrow" }
+
+[[bin]]
+name = "fuzz_fee_arithmetic"
+path = "fuzz_targets/fuzz_fee_arithmetic.rs"
+test = false
+doc = false

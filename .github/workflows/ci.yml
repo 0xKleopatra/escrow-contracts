@@ -45,6 +45,17 @@ jobs:
         run: bash scripts/check-wasm-size.sh
       - run: bash scripts/reproducible-build.sh
       - run: python3 scripts/check_contract_docs.py
+      - name: check contract ABI snapshot
+        run: |
+          bash scripts/abi-snapshot.sh
+          if ! git diff --quiet docs/contract-spec.json; then
+            echo "Contract ABI has changed. Review the diff carefully:"
+            git diff docs/contract-spec.json
+            echo ""
+            echo "To update the snapshot, run: bash scripts/abi-snapshot.sh"
+            echo "If the changes break backward compatibility, include a changelog entry."
+            exit 1
+          fi
       - run: bash scripts/tests/deploy-mainnet.test.sh
       - run: cargo fmt --check
       # The stricter lint set lives in [workspace.lints] in Cargo.toml; -D warnings makes every hit fail CI.

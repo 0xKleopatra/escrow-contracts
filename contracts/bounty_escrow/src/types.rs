@@ -313,6 +313,16 @@ pub struct ResolveSettlement {
     pub winner_deferred: bool,
 }
 
+/// Storage keys for the bounty escrow contract.
+///
+/// # Important: Variants must only be appended
+///
+/// DataKey variants are encoded by position (discriminant). Inserting a variant
+/// in the middle of the enum would renumber every later variant and cause all
+/// existing contract data to be misinterpreted after an upgrade, leading to
+/// silent data corruption. New variants must always be appended to the end.
+/// The snapshot test `storage_key_encoding_snapshot` in `test/mod.rs` will
+/// fail if this rule is violated, preventing accidental data loss.
 #[contracttype]
 pub enum DataKey {
     Config,
