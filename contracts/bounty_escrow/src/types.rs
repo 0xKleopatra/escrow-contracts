@@ -114,6 +114,7 @@ pub struct RelayerUsage {
 pub struct PendingUpgrade {
     pub wasm_hash: BytesN<32>,
     pub eta: u64,
+    pub expires_at: u64,
 }
 
 #[contracttype]
@@ -327,6 +328,8 @@ pub enum DataKey {
     Dispute(u64),
     TopUps(u64),
     Claim(u64),
+    /// Deferred share of a `release_split` payout, keyed by bounty and winner.
+    SplitClaim(u64, Address),
     /// Sum of unclaimed winner credits per token. `held + claimable == balance`.
     ClaimableTotal(Address),
     RelayerLimit(Address),
