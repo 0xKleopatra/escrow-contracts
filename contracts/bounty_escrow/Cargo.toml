@@ -9,6 +9,10 @@ license = "Apache-2.0"
 crate-type = ["cdylib", "rlib"]
 doctest = false
 
+[features]
+# Test-only direct upgrade entry point. Never enable in a production build.
+direct-upgrade = []
+
 [lints]
 workspace = true
 
