@@ -115,7 +115,7 @@ pub enum Error {
     /// Mathematical overflow occurred during fee calculation, basis points split, timestamp arithmetic, or balance accounting.
     ///
     /// Code: 16
-    /// Entry points: Internal math across funding, releases, splits, refunds, and timelocks
+    /// Entry points: `get_dispute`; internal math across funding, releases, splits, refunds, and timelocks
     /// Recovery: Report an unexpected arithmetic overflow error; advise reviewing input numbers or contacting technical support.
     Overflow = 16,
 
