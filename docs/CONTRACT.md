@@ -174,6 +174,7 @@ must authorise the exact handoff.
 | `pause`, `unpause` | admin | blocks `fund_bounty` only |
 | `set_dispute_timeout(admin, secs)`, `get_dispute_timeout()` | admin / none | configure and inspect dispute expiry timeout window |
 | `set_relayer_limit(admin, token, window_secs, cap)` | admin | configure per-token rolling rate limits on relayer releases |
+| `remove_relayer_limit(admin, token)` | admin | delete a token's relayer limit and its usage window; returns `RelayerLimitNotSet` if the token has no limit. Emits `config` with field `rlimit`. |
 | `get_relayer_limit(token) -> Option<RelayerLimit>` | none | read-only, non-bumping configured per-token window and cap |
 | `relayer_remaining(token) -> Option<RelayerQuota>` | none | read-only, non-bumping current usage, remaining cap, and reset timestamp; expired windows report zero usage (#277) |
 | `set_upgrade_delay(admin, delay)` | admin | configure timelock delay for contract bytecode upgrades |
@@ -187,7 +188,7 @@ must authorise the exact handoff.
 | `upgrade(admin, wasm_hash)` | admin | immediate, untimelocked Wasm upgrade; prefer the timelocked proposal flow for operational safety |
 
 ## Errors
-AlreadyInitialized=1 NotInitialized=2 Unauthorized=3 Paused=4 TokenNotAllowed=5 AmountTooSmall=6 AmountTooLarge=7 InvalidDeadline=8 IssueAlreadyFunded=9 BountyNotFound=10 InvalidStatus=11 DeadlineNotReached=12 SelfPayout=13 InvalidSplit=14 InvalidFee=15 Overflow=16 RelayerNotAllowed=17 TopUpLimitReached=18 DisputeNotExpired=19 DisputeAlreadyUsed=20 NothingToClaim=21 AlreadyClaimed=22 ConflictOfInterest=23 RelayerLimitExceeded=24 InvalidWinners=25 UpgradeNotReady=26 NoPendingUpgrade=27 UpgradeDelayCannotDecrease=28 InvalidKey=29 ContractAddressRejected=30 InvalidLimits=31 UpgradeExpired=32 UpgradeAlreadyPending=33 RefundWindowOpen=34
+AlreadyInitialized=1 NotInitialized=2 Unauthorized=3 Paused=4 TokenNotAllowed=5 AmountTooSmall=6 AmountTooLarge=7 InvalidDeadline=8 IssueAlreadyFunded=9 BountyNotFound=10 InvalidStatus=11 DeadlineNotReached=12 SelfPayout=13 InvalidSplit=14 InvalidFee=15 Overflow=16 RelayerNotAllowed=17 TopUpLimitReached=18 DisputeNotExpired=19 DisputeAlreadyUsed=20 NothingToClaim=21 AlreadyClaimed=22 ConflictOfInterest=23 RelayerLimitExceeded=24 InvalidWinners=25 UpgradeNotReady=26 NoPendingUpgrade=27 UpgradeDelayCannotDecrease=28 InvalidKey=29 ContractAddressRejected=30 InvalidLimits=31 UpgradeExpired=32 UpgradeAlreadyPending=33 RefundWindowOpen=34 RelayerLimitNotSet=35
 
 ### Error codes & client recovery actions
 
@@ -227,6 +228,7 @@ AlreadyInitialized=1 NotInitialized=2 Unauthorized=3 Paused=4 TokenNotAllowed=5 
 | 32 | `UpgradeExpired` | The pending upgrade's execution window after `eta` has closed; it can no longer be executed. | `execute_upgrade` | Inform admin that the proposal expired unexecuted; cancel it and propose the upgrade again to restart the timelock. |
 | 33 | `UpgradeAlreadyPending` | A pending upgrade proposal already exists, so a new proposal is rejected. The existing proposal and its ETA are unchanged. | `propose_upgrade` | Show the pending upgrade and its ETA; ask the admin to execute or cancel it before proposing a replacement. |
 | 34 | `RefundWindowOpen` | The refund window has opened (`deadline + grace_secs` has passed), so the bounty can no longer be topped up. | `top_up` | Disable the top-up action and show that the bounty is refundable; funds can only be recovered through `refund`. |
+| 35 | `RelayerLimitNotSet` | The token has no relayer limit, so there is nothing to remove. | `remove_relayer_limit` | Show that no relayer cap is active for this token; no change is needed. |
 
 ## Events
 Topics `("bounty", <name>, id)`: `funded`, `released` (`deferred`), `released_split`, `refunded`, `disputed`, `resolved` (`winner_deferred`), `evidence` (`evidence_hash`), `deadline_extended`, `topped_up`, `dispute_expired`, `claimed`, `config`, `token_set`, `token_removed`, `paused`, `unpaused`, `upgrade_proposed`, `upgrade_cancelled`, `upgraded`, `initialized`, `fees_withdrawn`. Data carries every field the indexer needs. See [docs/EVENTS.md](EVENTS.md) for full topic layouts, field types, and example JSON payloads for each event.

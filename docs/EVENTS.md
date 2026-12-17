@@ -416,13 +416,17 @@ Emitted when an expired dispute is returned to `Open` via `expire_dispute`.
   - `topics[0]`: `Symbol("bounty")`
   - `topics[1]`: `Symbol("dispute_expired")`
   - `topics[2]`: `id: u64`
-- **Data fields (`DisputeExpired`):** Empty tuple `()`.
+- **Data fields (`DisputeExpired`):**
+
+| Field | Type | Description |
+|---|---|---|
+| `new_deadline` | `u64` | Bounty deadline after the time spent disputed was added back (#269) |
 
 **Example payload:**
 ```json
 {
   "topics": ["bounty", "dispute_expired", 42],
-  "data": null
+  "data": { "new_deadline": 1767225600 }
 }
 ```
 
@@ -509,6 +513,7 @@ Emitted when an admin adds or modifies an allowlisted token via `set_token`.
 |---|---|---|
 | `min` | `i128` | Minimum funding amount allowed in stroops |
 | `max` | `i128` | Maximum funding amount allowed in stroops |
+| `fee_bps` | `Option<u32>` | Per-token fee override in basis points, or `null` to use the global fee |
 
 **Example payload:**
 ```json
@@ -520,7 +525,8 @@ Emitted when an admin adds or modifies an allowlisted token via `set_token`.
   ],
   "data": {
     "min": "10000000",
-    "max": "5000000000"
+    "max": "5000000000",
+    "fee_bps": null
   }
 }
 ```

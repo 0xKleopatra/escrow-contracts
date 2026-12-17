@@ -440,6 +440,32 @@ fn expire_dispute_before_timeout_and_reopen_rejected() {
 }
 
 #[test]
+fn expire_dispute_extends_deadline_by_time_disputed() {
+    let c = Ctx::new();
+    let id = disputed(&c);
+    let deadline = c.client.get_bounty(&id).deadline;
+    let timeout = c.client.get_dispute_timeout();
+    c.set_time(c.now() + timeout);
+    c.client.expire_dispute(&c.maintainer, &id);
+    // Disputed for exactly `timeout` seconds, so the deadline moves out by that much.
+    assert_eq!(c.client.get_bounty(&id).deadline, deadline + timeout);
+}
+
+#[test]
+fn expire_dispute_opened_after_deadline_gets_time_back() {
+    let c = Ctx::new();
+    let id = c.fund(1);
+    let deadline = c.client.get_bounty(&id).deadline;
+    let timeout = c.client.get_dispute_timeout();
+    c.set_time(deadline + 1);
+    c.client.open_dispute(&c.arbiter, &id);
+    c.set_time(c.now() + timeout);
+    c.client.expire_dispute(&c.maintainer, &id);
+    assert_eq!(c.client.get_bounty(&id).status, Status::Open);
+    assert_eq!(c.client.get_bounty(&id).deadline, deadline + timeout);
+}
+
+#[test]
 fn dispute_opened_after_refund_window_blocks_refund_and_resolves() {
     let c = Ctx::new();
     let id = c.fund(1);

@@ -415,22 +415,37 @@ pub(crate) fn top_up(
 
 pub(crate) fn expire_dispute(env: Env, caller: Address, bounty_id: u64) -> Result<(), Error> {
     caller.require_auth();
-    storage::get_config(&env)?;
+    let cfg = storage::get_config(&env)?;
     let mut b = storage::get_bounty(&env, bounty_id).ok_or(Error::BountyNotFound)?;
     if b.status != Status::Disputed {
         return Err(Error::InvalidStatus);
     }
     let record = storage::get_dispute(&env, bounty_id).ok_or(Error::InvalidStatus)?;
+    let now = env.ledger().timestamp();
     let ready = record
         .opened_at
         .checked_add(storage::dispute_timeout(&env))
         .ok_or(Error::Overflow)?;
-    if env.ledger().timestamp() < ready {
+    if now < ready {
         return Err(Error::DisputeNotExpired);
     }
+    // The deadline kept running while the bounty was disputed, so push it out by the time
+    // spent disputed. The result is capped at `max_duration_secs` from now and never shortened.
+    let disputed_for = now.saturating_sub(record.opened_at);
+    let latest = now.checked_add(cfg.max_duration_secs).ok_or(Error::Overflow)?;
+    let extended = b
+        .deadline
+        .checked_add(disputed_for)
+        .ok_or(Error::Overflow)?
+        .min(latest);
+    b.deadline = extended.max(b.deadline);
     b.status = Status::Open;
-    storage::set_bounty_state(&env, &b);
-    events::DisputeExpired { id: bounty_id }.publish(&env);
+    storage::set_bounty(&env, &b);
+    events::DisputeExpired {
+        id: bounty_id,
+        new_deadline: b.deadline,
+    }
+    .publish(&env);
     Ok(())
 }
 
@@ -708,6 +723,15 @@ pub(crate) fn bump(env: Env, bounty_ids: Vec<u64>) -> Result<(), Error> {
                 let totals_key = DataKey::Totals(b.token.clone());
                 if env.storage().persistent().has(&totals_key) {
                     storage::bump_persistent_max(&env, &totals_key);
+                }
+            }
+            // A terminal bounty can still hold an unclaimed deferred payout. Keep that credit
+            // and the token's ClaimableTotal alive, or the tokens stay in the contract untracked.
+            if storage::get_claim(&env, id).is_some_and(|claim| !claim.claimed) {
+                storage::bump_persistent_max(&env, &DataKey::Claim(id));
+                let claimable_key = DataKey::ClaimableTotal(b.token.clone());
+                if env.storage().persistent().has(&claimable_key) {
+                    storage::bump_persistent_max(&env, &claimable_key);
                 }
             }
         }

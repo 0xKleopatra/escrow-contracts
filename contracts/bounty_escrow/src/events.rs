@@ -107,6 +107,8 @@ pub struct TokenSet {
     pub token: Address,
     pub min: i128,
     pub max: i128,
+    /// Per-token fee override in basis points, or `None` to use the global fee.
+    pub fee_bps: Option<u32>,
 }
 
 #[contractevent(topics = ["bounty", "token_removed"])]
@@ -157,6 +159,8 @@ pub struct ToppedUp {
 pub struct DisputeExpired {
     #[topic]
     pub id: u64,
+    /// Bounty deadline after the dispute time was added back.
+    pub new_deadline: u64,
 }
 
 #[contractevent(topics = ["bounty", "claimed"])]

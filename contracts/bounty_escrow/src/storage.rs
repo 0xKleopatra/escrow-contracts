@@ -399,6 +399,16 @@ pub fn set_relayer_limit(env: &Env, token: &Address, limit: &RelayerLimit) {
     bump_instance(env);
 }
 
+pub fn remove_relayer_limit(env: &Env, token: &Address) {
+    let key = DataKey::RelayerLimit(token.clone());
+    env.storage().instance().remove(&key);
+    // Legacy deployments kept the limit in persistent storage.
+    env.storage().persistent().remove(&key);
+    // Drop the usage window too, so a later limit starts from a fresh window.
+    let usage = DataKey::RelayerUsage(token.clone());
+    env.storage().persistent().remove(&usage);
+}
+
 pub fn get_relayer_usage(env: &Env, token: &Address) -> RelayerUsage {
     let key = DataKey::RelayerUsage(token.clone());
     let value = env.storage().persistent().get(&key);

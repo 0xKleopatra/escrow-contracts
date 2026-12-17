@@ -246,4 +246,11 @@ pub enum Error {
     /// Entry points: `top_up`
     /// Recovery: Disable the top-up action and show that the bounty is refundable; funds can only be recovered through `refund`.
     RefundWindowOpen = 34,
+
+    /// The token has no relayer limit, so there is nothing to remove.
+    ///
+    /// Code: 35
+    /// Entry points: `remove_relayer_limit`
+    /// Recovery: Show that no relayer cap is active for this token; no change is needed.
+    RelayerLimitNotSet = 35,
 }

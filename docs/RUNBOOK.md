@@ -195,6 +195,12 @@ Verify the incoming address twice before signing. Provide the incoming admin's a
 stellar contract invoke --id "$ID" --network "$NETWORK" --send=no -- get_config
 ```
 
+## Keeper duty — extend TTLs with `bump`
+
+`bump(bounty_ids)` is permissionless. Run it on a schedule for bounties that are still open, and for any terminal bounty that still holds an unclaimed deferred payout (`get_claim` returns a record with `claimed == false`). Without this, the `Claim(id)` record and `ClaimableTotal(token)` can expire from storage while the tokens stay in the contract (#253).
+
+---
+
 ## Scenario 5 — Incident response checklist
 
 1. **Detect** — watch `paused`, `upgrade_proposed`, `config`, `released` and `resolved` events; the scheduled `cargo audit` job opens a `security`-labelled issue on a new advisory.

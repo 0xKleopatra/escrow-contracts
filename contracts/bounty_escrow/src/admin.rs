@@ -84,7 +84,13 @@ pub(crate) fn set_token(
             fee_bps,
         },
     );
-    changed(&env, symbol_short!("token"));
+    events::TokenSet {
+        token,
+        min,
+        max,
+        fee_bps,
+    }
+    .publish(&env);
     Ok(())
 }
 
@@ -94,7 +100,7 @@ pub(crate) fn remove_token(env: Env, admin: Address, token: Address) -> Result<(
         return Err(Error::TokenNotAllowed);
     }
     storage::remove_token(&env, &token);
-    changed(&env, symbol_short!("token"));
+    events::TokenRemoved { token }.publish(&env);
     Ok(())
 }
 
@@ -236,6 +242,16 @@ pub(crate) fn set_relayer_limit(
         return Err(Error::InvalidDeadline);
     }
     storage::set_relayer_limit(&env, &token, &RelayerLimit { window_secs, cap });
+    changed(&env, symbol_short!("rlimit"));
+    Ok(())
+}
+
+pub(crate) fn remove_relayer_limit(env: Env, admin: Address, token: Address) -> Result<(), Error> {
+    require_admin(&env, &admin)?;
+    if storage::get_relayer_limit(&env, &token).is_none() {
+        return Err(Error::RelayerLimitNotSet);
+    }
+    storage::remove_relayer_limit(&env, &token);
     changed(&env, symbol_short!("rlimit"));
     Ok(())
 }
