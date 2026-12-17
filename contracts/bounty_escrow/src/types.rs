@@ -271,10 +271,13 @@ impl Totals {
 }
 
 /// Written by `open_dispute`. Its presence means the bounty has used its one dispute.
+/// `opened_by` is the maintainer or arbiter that opened it; `None` only for records
+/// written before #273.
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct DisputeRecord {
     pub opened_at: u64,
+    pub opened_by: Option<Address>,
 }
 
 /// A winner payout that could not be transferred at release time (for example, no trustline).
