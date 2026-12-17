@@ -273,11 +273,11 @@ pub(crate) fn refund(
     t.record_refund(b.amount)?;
     storage::set_totals(&env, &b.token, &t);
 
-    token::Client::new(&env, &b.token).transfer(
-        &env.current_contract_address(),
-        &b.maintainer,
-        &b.amount,
-    );
+    let me = env.current_contract_address();
+    let tok = token::Client::new(&env, &b.token);
+    if !matches!(tok.try_transfer(&me, &b.maintainer, &b.amount), Ok(Ok(()))) {
+        defer_maintainer(&env, bounty_id, &b.maintainer, &b.token, b.amount)?;
+    }
     events::Refunded {
         id: bounty_id,
         amount: b.amount,
@@ -314,6 +314,7 @@ pub(crate) fn open_dispute(env: Env, caller: Address, bounty_id: u64) -> Result<
         bounty_id,
         &DisputeRecord {
             opened_at: env.ledger().timestamp(),
+            opened_by: Some(caller.clone()),
         },
     );
     b.status = Status::Disputed;
@@ -512,6 +513,40 @@ pub(crate) fn claim(env: Env, winner: Address, bounty_id: u64) -> Result<(), Err
     events::Claimed {
         id: bounty_id,
         winner,
+        net: record.net,
+    }
+    .publish(&env);
+    Ok(())
+}
+
+/// Pays a deferred maintainer credit (refund or settle maintainer leg whose transfer failed).
+pub(crate) fn claim_maintainer(env: Env, maintainer: Address, bounty_id: u64) -> Result<(), Error> {
+    maintainer.require_auth();
+    storage::get_config(&env)?;
+    let mut record =
+        storage::get_split_claim(&env, bounty_id, &maintainer).ok_or(Error::NothingToClaim)?;
+    if record.claimed {
+        return Err(Error::AlreadyClaimed);
+    }
+    if record.winner != maintainer {
+        return Err(Error::Unauthorized);
+    }
+    let b = storage::get_bounty(&env, bounty_id).ok_or(Error::BountyNotFound)?;
+    record.claimed = true;
+    storage::set_split_claim(&env, bounty_id, &maintainer, &record);
+    undefer(&env, &b.token, record.net)?;
+    let mut t = storage::get_totals(&env, &b.token);
+    t.record_claim(record.net)?;
+    storage::set_totals(&env, &b.token, &t);
+
+    token::Client::new(&env, &b.token).transfer(
+        &env.current_contract_address(),
+        &maintainer,
+        &record.net,
+    );
+    events::Claimed {
+        id: bounty_id,
+        winner: maintainer,
         net: record.net,
     }
     .publish(&env);
