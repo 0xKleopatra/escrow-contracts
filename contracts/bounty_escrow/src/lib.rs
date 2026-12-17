@@ -23,10 +23,10 @@ pub use errors::Error;
 use math::{add, sub};
 pub use types::{
     Bounty, Config, DataKey, FundBountyParams, InitParams, SplitPayout, Status, TokenLimits,
-    Totals, WinnerShare,
+    ClaimRecord, Totals, WinnerShare,
 };
 use types::{
-    ClaimRecord, DisputeRecord, PendingUpgrade, RefundSettlement, RelayerLimit, ReleaseSettlement,
+    DisputeRecord, PendingUpgrade, RefundSettlement, RelayerLimit, ReleaseSettlement,
     ResolveSettlement,
 };
 
@@ -443,6 +443,34 @@ impl BountyEscrow {
         bounty::claim(env, winner, bounty_id)
     }
 
+    /// Returns the deferred payout record for a bounty, or `None` if none was ever created.
+    ///
+    /// # Caller
+    /// Read-only query; requires no authentication. Does not extend any storage TTL.
+    ///
+    /// # Checks
+    /// None.
+    ///
+    /// # Errors
+    /// Returns `None` when no deferred payout exists; never reverts. `claimed` is `true` once collected.
+    pub fn get_claim(env: Env, bounty_id: u64) -> Option<ClaimRecord> {
+        bounty::get_claim(env, bounty_id)
+    }
+
+    /// Returns the sum of unclaimed winner credits held for a token.
+    ///
+    /// # Caller
+    /// Read-only query; requires no authentication. Does not extend any storage TTL.
+    ///
+    /// # Checks
+    /// None.
+    ///
+    /// # Errors
+    /// Returns `0` for a token with no deferred credits (including unseen tokens); never reverts.
+    pub fn claimable_total(env: Env, token: Address) -> i128 {
+        bounty::claimable_total(env, token)
+    }
+
     /// Retrieves full details for a bounty by its identifier.
     ///
     /// # Caller
@@ -786,7 +814,7 @@ impl BountyEscrow {
     ///
     /// # Checks
     /// - Caller must be the configured contract admin.
-    /// - Computes execution ETA as `now + upgrade_delay`.
+    /// - Computes execution ETA as `now + upgrade_delay`, and the execution window end as `eta + upgrade_delay`.
     /// - Rejects the proposal if an upgrade is already pending; the existing proposal is kept unchanged.
     ///   Cancel it with `cancel_upgrade` first, then propose again.
     ///
@@ -808,12 +836,14 @@ impl BountyEscrow {
     /// - Caller must be the configured contract admin.
     /// - A pending upgrade proposal must exist.
     /// - Current ledger timestamp must be `>= pending.eta`.
+    /// - Current ledger timestamp must be `< pending.expires_at`.
     ///
     /// # Errors
     /// - `Error::NotInitialized`: Contract has not been initialized.
     /// - `Error::Unauthorized`: Caller is not the admin.
     /// - `Error::NoPendingUpgrade`: No upgrade is currently proposed.
     /// - `Error::UpgradeNotReady`: Timelock delay has not yet expired.
+    /// - `Error::UpgradeExpired`: The execution window after `eta` has closed; re-propose to restart the timelock.
     pub fn execute_upgrade(env: Env, admin: Address) -> Result<(), Error> {
         admin::execute_upgrade(env, admin)
     }

@@ -226,17 +226,24 @@ pub enum Error {
     /// Recovery: Validate token configuration form; ensure minimum deposit is positive and maximum deposit is greater than or equal to minimum.
     InvalidLimits = 31,
 
-    /// A pending upgrade proposal already exists, so a new one cannot be proposed.
+    /// The pending upgrade's execution window after `eta` has closed; it can no longer be executed.
     ///
     /// Code: 32
+    /// Entry points: `execute_upgrade`
+    /// Recovery: Inform admin that the proposal expired unexecuted; cancel it and propose the upgrade again to restart the timelock.
+    UpgradeExpired = 32,
+
+    /// A pending upgrade proposal already exists, so a new one cannot be proposed.
+    ///
+    /// Code: 33
     /// Entry points: `propose_upgrade`
     /// Recovery: Show the pending upgrade and its ETA; ask the admin to execute or cancel it before proposing a replacement.
-    UpgradeAlreadyPending = 32,
+    UpgradeAlreadyPending = 33,
 
     /// The refund window has opened (`deadline + grace_secs` has passed), so the bounty can no longer be topped up.
     ///
-    /// Code: 33
+    /// Code: 34
     /// Entry points: `top_up`
     /// Recovery: Disable the top-up action and show that the bounty is refundable; funds can only be recovered through `refund`.
-    RefundWindowOpen = 33,
+    RefundWindowOpen = 34,
 }
