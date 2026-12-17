@@ -386,6 +386,14 @@ pub(crate) fn top_up(
     if b.status != Status::Open {
         return Err(Error::InvalidStatus);
     }
+    // #270: top-ups close at the same point refund() opens: deadline plus the snapshotted grace.
+    let closes = b
+        .deadline
+        .checked_add(b.grace_secs)
+        .ok_or(Error::Overflow)?;
+    if env.ledger().timestamp() >= closes {
+        return Err(Error::RefundWindowOpen);
+    }
     if extra <= 0 {
         return Err(Error::AmountTooSmall);
     }

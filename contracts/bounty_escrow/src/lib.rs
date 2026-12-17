@@ -397,6 +397,7 @@ impl BountyEscrow {
     /// - `Error::TokenNotAllowed`: Token has been removed from the allowlist.
     /// - `Error::TopUpLimitReached`: Bounty has reached maximum of 10 top-ups.
     /// - `Error::AmountTooLarge`: Cumulative amount exceeds token's maximum deposit limit.
+    /// - `Error::RefundWindowOpen`: Current time is at or after `deadline + grace_secs`; top-ups close when the refund window opens.
     /// - `Error::Overflow`: Arithmetic overflow adding funds or updating totals.
     pub fn top_up(env: Env, maintainer: Address, bounty_id: u64, extra: i128) -> Result<(), Error> {
         bounty::top_up(env, maintainer, bounty_id, extra)

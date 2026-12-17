@@ -179,7 +179,7 @@ must authorise the exact handoff.
 | `upgrade(admin, wasm_hash)` | admin | immediate, untimelocked Wasm upgrade; prefer the timelocked proposal flow for operational safety |
 
 ## Errors
-AlreadyInitialized=1 NotInitialized=2 Unauthorized=3 Paused=4 TokenNotAllowed=5 AmountTooSmall=6 AmountTooLarge=7 InvalidDeadline=8 IssueAlreadyFunded=9 BountyNotFound=10 InvalidStatus=11 DeadlineNotReached=12 SelfPayout=13 InvalidSplit=14 InvalidFee=15 Overflow=16 RelayerNotAllowed=17 TopUpLimitReached=18 DisputeNotExpired=19 DisputeAlreadyUsed=20 NothingToClaim=21 AlreadyClaimed=22 ConflictOfInterest=23 RelayerLimitExceeded=24 InvalidWinners=25 UpgradeNotReady=26 NoPendingUpgrade=27 UpgradeDelayCannotDecrease=28 InvalidKey=29 ContractAddressRejected=30 InvalidLimits=31 UpgradeAlreadyPending=32
+AlreadyInitialized=1 NotInitialized=2 Unauthorized=3 Paused=4 TokenNotAllowed=5 AmountTooSmall=6 AmountTooLarge=7 InvalidDeadline=8 IssueAlreadyFunded=9 BountyNotFound=10 InvalidStatus=11 DeadlineNotReached=12 SelfPayout=13 InvalidSplit=14 InvalidFee=15 Overflow=16 RelayerNotAllowed=17 TopUpLimitReached=18 DisputeNotExpired=19 DisputeAlreadyUsed=20 NothingToClaim=21 AlreadyClaimed=22 ConflictOfInterest=23 RelayerLimitExceeded=24 InvalidWinners=25 UpgradeNotReady=26 NoPendingUpgrade=27 UpgradeDelayCannotDecrease=28 InvalidKey=29 ContractAddressRejected=30 InvalidLimits=31 UpgradeAlreadyPending=32 RefundWindowOpen=33
 
 ### Error codes & client recovery actions
 
@@ -217,6 +217,7 @@ AlreadyInitialized=1 NotInitialized=2 Unauthorized=3 Paused=4 TokenNotAllowed=5 
 | 30 | `ContractAddressRejected` | A contract address was provided where a standard user account address is required. | Address validation checks | Prompt user to enter a standard Stellar account address (G...) rather than a contract address (C...). |
 | 31 | `InvalidLimits` | Configured token limits are invalid (`min <= 0` or `max < min`). | `set_token` | Validate token configuration form; ensure minimum deposit is positive and maximum deposit is greater than or equal to minimum. |
 | 32 | `UpgradeAlreadyPending` | A pending upgrade proposal already exists, so a new proposal is rejected. The existing proposal and its ETA are unchanged. | `propose_upgrade` | Show the pending upgrade and its ETA; ask the admin to execute or cancel it before proposing a replacement. |
+| 33 | `RefundWindowOpen` | The refund window has opened (`deadline + grace_secs` has passed), so the bounty can no longer be topped up. | `top_up` | Disable the top-up action and show that the bounty is refundable; funds can only be recovered through `refund`. |
 
 ## Events
 Topics `("bounty", <name>, id)`: `funded`, `released` (`deferred`), `released_split`, `refunded`, `disputed`, `resolved` (`winner_deferred`), `evidence` (`evidence_hash`), `deadline_extended`, `topped_up`, `dispute_expired`, `claimed`, `config`, `token_set`, `token_removed`, `paused`, `unpaused`, `upgrade_proposed`, `upgrade_cancelled`, `upgraded`, `initialized`, `fees_withdrawn`. Data carries every field the indexer needs. See [docs/EVENTS.md](EVENTS.md) for full topic layouts, field types, and example JSON payloads for each event.

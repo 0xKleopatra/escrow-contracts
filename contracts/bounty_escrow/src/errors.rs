@@ -232,4 +232,11 @@ pub enum Error {
     /// Entry points: `propose_upgrade`
     /// Recovery: Show the pending upgrade and its ETA; ask the admin to execute or cancel it before proposing a replacement.
     UpgradeAlreadyPending = 32,
+
+    /// The refund window has opened (`deadline + grace_secs` has passed), so the bounty can no longer be topped up.
+    ///
+    /// Code: 33
+    /// Entry points: `top_up`
+    /// Recovery: Disable the top-up action and show that the bounty is refundable; funds can only be recovered through `refund`.
+    RefundWindowOpen = 33,
 }
