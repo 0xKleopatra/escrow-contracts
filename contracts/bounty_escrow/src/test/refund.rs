@@ -174,3 +174,36 @@ fn refund_returns_overflow_when_deadline_plus_grace_overflows() {
     assert_eq!(c.client.active_bounty(&REPO, &1), Some(id));
     c.assert_invariant(&c.token);
 }
+
+/// #295: refund uses the stored (extended) deadline.
+#[test]
+fn refund_after_extend_deadline_uses_new_deadline() {
+    let c = Ctx::new();
+    let id = c.fund(1);
+    let old_at = c.client.refundable_at(&id);
+    let new_deadline = c.client.get_bounty(&id).deadline + 5 * DAY;
+    c.client.extend_deadline(&c.maintainer, &id, &new_deadline);
+
+    let new_at = new_deadline + GRACE;
+    assert_eq!(c.client.refundable_at(&id), new_at);
+
+    c.set_time(old_at);
+    assert_eq!(
+        c.client
+            .try_refund(&c.maintainer, &id)
+            .unwrap_err()
+            .unwrap(),
+        Error::DeadlineNotReached
+    );
+    c.set_time(new_at - 1);
+    assert_eq!(
+        c.client
+            .try_refund(&c.maintainer, &id)
+            .unwrap_err()
+            .unwrap(),
+        Error::DeadlineNotReached
+    );
+    c.set_time(new_at);
+    assert_eq!(c.client.refund(&c.maintainer, &id).amount, 100 * UNIT);
+    c.assert_invariant(&c.token);
+}

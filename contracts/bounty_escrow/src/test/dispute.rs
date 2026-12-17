@@ -370,3 +370,46 @@ fn dispute_opened_after_refund_window_blocks_refund_and_resolves() {
     assert_eq!(c.client.active_bounty(&REPO, &1), None);
     c.assert_invariant(&c.token);
 }
+
+// ── set_dispute_timeout applies to disputes already open (#291) ─────────────
+
+/// `expire_dispute` reads the live timeout, not a snapshot. Changing the
+/// timeout therefore moves the expiry of disputes that are already open, in
+/// both directions. This is intended: see "Dispute timeout" in docs/CONTRACT.md.
+#[test]
+fn set_dispute_timeout_moves_expiry_of_open_disputes() {
+    let c = Ctx::new();
+    let opened_at = c.now();
+    let shortened = disputed(&c);
+    let lengthened = c.fund(2);
+    c.client.open_dispute(&c.arbiter, &lengthened);
+    let old = c.client.get_dispute_timeout();
+
+    // Shorten: the open dispute expires early, at opened_at + new timeout.
+    c.client.set_dispute_timeout(&c.admin, &DAY);
+    c.set_time(opened_at + DAY - 1);
+    assert_eq!(
+        c.client
+            .try_expire_dispute(&c.maintainer, &shortened)
+            .unwrap_err()
+            .unwrap(),
+        Error::DisputeNotExpired
+    );
+    c.set_time(opened_at + DAY);
+    c.client.expire_dispute(&c.maintainer, &shortened);
+    assert_eq!(c.client.get_bounty(&shortened).status, Status::Open);
+
+    // Lengthen: the old expiry time no longer suffices.
+    c.client.set_dispute_timeout(&c.admin, &(old * 2));
+    c.set_time(opened_at + old);
+    assert_eq!(
+        c.client
+            .try_expire_dispute(&c.maintainer, &lengthened)
+            .unwrap_err()
+            .unwrap(),
+        Error::DisputeNotExpired
+    );
+    c.set_time(opened_at + old * 2);
+    c.client.expire_dispute(&c.maintainer, &lengthened);
+    assert_eq!(c.client.get_bounty(&lengthened).status, Status::Open);
+}

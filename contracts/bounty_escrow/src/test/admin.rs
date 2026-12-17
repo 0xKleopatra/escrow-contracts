@@ -7,7 +7,7 @@ use soroban_sdk::{
 };
 
 use super::setup::*;
-use crate::{BountyEscrow, BountyEscrowClient, DataKey, Error, TokenLimits, Totals};
+use crate::{BountyEscrow, BountyEscrowClient, DataKey, Error, Status, TokenLimits, Totals};
 use soroban_sdk::Event as _;
 
 #[test]
