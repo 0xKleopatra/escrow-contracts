@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 ## [Unreleased]
 
 ### Added
+- **`remove_relayer_limit(admin, token)`**: Deletes a token's relayer rate limit and its usage window. Returns the new error `RelayerLimitNotSet` (35) when the token has no limit (#258).
 - **`LICENSE`**: Added Apache-2.0 license file, set package license field in `Cargo.toml`, and referenced in `README.md` (#118).
 - **Issue & Pull Request Templates**: Added GitHub bug report (`bug_report.md`), feature request (`feature_request.md`), and PR checklist (`pull_request_template.md`) templates referencing `docs/CONTRACT.md` and verifying tests, error numbering, and documentation sync (#122).
 - **Public Entry Point Rustdoc**: Wrote comprehensive `///` rustdoc documentation for all 36 public contract entry points in `contracts/bounty_escrow/src/lib.rs` detailing caller authorization, validation checks, and returned errors (#123).
@@ -22,6 +23,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - **`CHANGELOG.md`**: Initial interface changelog tracking breaking changes, entry points, errors, and events across contract releases (#121).
 
 ### Changed
+- **BREAKING (events):** `token_set` now carries `fee_bps: Option<u32>` as a data field. `dispute_expired` now carries `new_deadline: u64`. Indexers and bindings must be regenerated (#267, #269).
 - **BREAKING (interface):** `set_token` takes a fifth argument, `fee_bps: Option<u32>`, a per-token fee override (rejected above `MAX_FEE_BPS` with `InvalidFee`). Bindings must be regenerated.
 - **BREAKING (interface):** `release`, `release_split` is unchanged, but `release` now returns `ReleaseSettlement { net, fee, deferred }`, `refund` returns `RefundSettlement { amount }`, and `resolve` and `resolve_with_evidence` return `ResolveSettlement { winner_net, fee, maintainer_amount, winner_deferred }`.
 - **Behaviour:** release and resolve fees accrue to `Totals.accrued_fees` and are paid out with `withdraw_fees`, instead of being sent to the treasury immediately. The fee is snapshotted at funding from the token override, or the global `fee_bps` when there is none.
@@ -31,6 +33,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - Restored and expanded complete contract specification in `docs/CONTRACT.md`, including sequence diagrams, 36 entry points, 31 errors, and worked fee calculation examples.
 
 ---
+
+### Fixed
+- **`token_set` / `token_removed` events:** `set_token` and `remove_token` now publish their dedicated events instead of the generic `config` event (#267).
+- **`expire_dispute` deadline:** Expiring a dispute now adds the time spent disputed back to the bounty deadline, capped at `max_duration_secs` from now, so the maintainer cannot refund in the same ledger the bounty reopens (#269).
+- **`bump` for deferred payouts:** `bump` now extends `Claim(id)` and `ClaimableTotal(token)` for terminal bounties that still hold an unclaimed credit (#253).
 
 ## [0.2.0] - 2026-11-23
 
