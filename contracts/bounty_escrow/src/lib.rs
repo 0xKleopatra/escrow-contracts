@@ -860,6 +860,23 @@ impl BountyEscrow {
         admin::set_relayer_limit(env, admin, token, window_secs, cap)
     }
 
+    /// Removes the rolling relayer limit for a token and clears its usage window.
+    ///
+    /// # Caller
+    /// Requires authorization from `admin`.
+    ///
+    /// # Checks
+    /// - Caller must be the configured contract admin.
+    /// - `token` must currently have a relayer limit.
+    ///
+    /// # Errors
+    /// - `Error::NotInitialized`: Contract has not been initialized.
+    /// - `Error::Unauthorized`: Caller is not the admin.
+    /// - `Error::RelayerLimitNotSet`: `token` has no relayer limit to remove.
+    pub fn remove_relayer_limit(env: Env, admin: Address, token: Address) -> Result<(), Error> {
+        admin::remove_relayer_limit(env, admin, token)
+    }
+
     /// Updates the timelock delay required before proposed contract bytecode upgrades can execute.
     ///
     /// # Caller
