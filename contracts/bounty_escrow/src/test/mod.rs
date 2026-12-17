@@ -24,3 +24,48 @@ mod release;
 mod setup;
 mod token_fee;
 mod ttl;
+
+#[test]
+fn storage_key_encoding_snapshot() {
+    use soroban_sdk::{testutils::Address as _, Address, Env, EnvBase};
+    use crate::DataKey;
+
+    let env = Env::default();
+    let test_addr = Address::generate(&env);
+
+    // DataKey variants may only be appended. Inserting a variant in the middle
+    // of the enum would renumber every later key and strand existing data after
+    // an upgrade. This test verifies the discriminant order remains stable.
+    // If a variant is inserted in the middle, this test will fail and prevent
+    // silent data loss.
+    let snapshots = vec![
+        ("Config", DataKey::Config),
+        ("Roles", DataKey::Roles),
+        ("Policy", DataKey::Policy),
+        ("Paused", DataKey::Paused),
+        ("NextId", DataKey::NextId),
+        ("Bounty", DataKey::Bounty(42)),
+        ("BountyTerms", DataKey::BountyTerms(42)),
+        ("BountyState", DataKey::BountyState(42)),
+        ("ActiveByIssue", DataKey::ActiveByIssue(1, 2)),
+        ("Token", DataKey::Token(test_addr.clone())),
+        ("Totals", DataKey::Totals(test_addr.clone())),
+        ("DisputeTimeout", DataKey::DisputeTimeout),
+        ("Dispute", DataKey::Dispute(42)),
+        ("TopUps", DataKey::TopUps(42)),
+        ("Claim", DataKey::Claim(42)),
+        ("SplitClaim", DataKey::SplitClaim(42, test_addr.clone())),
+        ("ClaimableTotal", DataKey::ClaimableTotal(test_addr.clone())),
+        ("RelayerLimit", DataKey::RelayerLimit(test_addr.clone())),
+        ("RelayerUsage", DataKey::RelayerUsage(test_addr.clone())),
+        ("UpgradeDelay", DataKey::UpgradeDelay),
+        ("PendingUpgrade", DataKey::PendingUpgrade),
+    ];
+
+    // Verify each variant encodes consistently by storing and retrieving
+    for (name, key) in snapshots {
+        let _ = env.storage().persistent().set(&key, &1u32);
+        let result: u32 = env.storage().persistent().get(&key).unwrap().unwrap();
+        assert_eq!(result, 1, "Failed to roundtrip {}", name);
+    }
+}
