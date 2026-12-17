@@ -96,6 +96,15 @@ fn close_bounty(env: &Env, bounty: &mut Bounty, status: Status, winner: Option<A
     storage::clear_active(env, bounty.repo_id, bounty.issue);
 }
 
+/// Charges `amount` against the relayer's rolling cap for `token`.
+///
+/// Windows are fixed, not sliding: a new window starts (anchored at `now`)
+/// only once `now >= window_start + window_secs`. Usage defaults to
+/// `window_start = 0`, so while the ledger time is below `window_secs` the
+/// first window is anchored at 0 and ends at exactly `window_secs`, i.e. it
+/// is shorter than a full window. This only ever makes the cap reset sooner,
+/// never lets more than `cap` through within one window, and is covered by
+/// `relayer_limit_window_anchored_at_zero_when_ledger_time_is_small` (#299).
 fn charge_relayer(env: &Env, token: &Address, amount: i128) -> Result<(), Error> {
     let Some(limit) = storage::get_relayer_limit(env, token) else {
         return Ok(());
