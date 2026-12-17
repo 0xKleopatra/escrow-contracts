@@ -207,17 +207,40 @@ pub(crate) fn release_split(
     close_bounty(&env, &mut b, Status::Released, None);
     let tok = token::Client::new(&env, &b.token);
     let me = env.current_contract_address();
+    // A winner with no trustline must not revert the other winners. A failed share is kept under
+    // that winner's own key and collected with `claim`.
+    let mut deferred = Vec::new(&env);
+    let mut deferred_total = 0i128;
     for payout in payouts.iter() {
-        tok.transfer(&me, &payout.winner, &payout.amount);
+        let paid = matches!(
+            tok.try_transfer(&me, &payout.winner, &payout.amount),
+            Ok(Ok(()))
+        );
+        if !paid {
+            storage::set_split_claim(
+                &env,
+                bounty_id,
+                &payout.winner,
+                &ClaimRecord {
+                    winner: payout.winner.clone(),
+                    net: payout.amount,
+                    claimed: false,
+                },
+            );
+            defer(&env, &b.token, payout.amount)?;
+            deferred.push_back(payout.winner.clone());
+            deferred_total = add(deferred_total, payout.amount)?;
+        }
     }
     let mut totals = storage::get_totals(&env, &b.token);
-    totals.record_payout(b.amount, net, fee, true)?;
+    totals.record_payout(b.amount, sub(net, deferred_total)?, fee, true)?;
     storage::set_totals(&env, &b.token, &totals);
     events::ReleasedSplit {
         id: bounty_id,
         payouts,
         fee,
         caller,
+        deferred,
     }
     .publish(&env);
     Ok(())
@@ -455,7 +478,14 @@ pub(crate) fn expire_dispute(env: Env, caller: Address, bounty_id: u64) -> Resul
 pub(crate) fn claim(env: Env, winner: Address, bounty_id: u64) -> Result<(), Error> {
     winner.require_auth();
     storage::get_config(&env)?;
-    let mut record = storage::get_claim(&env, bounty_id).ok_or(Error::NothingToClaim)?;
+    // A single-winner release stores its record under the bounty; a split stores one per winner.
+    let (mut record, split) = match storage::get_claim(&env, bounty_id) {
+        Some(r) => (r, false),
+        None => (
+            storage::get_split_claim(&env, bounty_id, &winner).ok_or(Error::NothingToClaim)?,
+            true,
+        ),
+    };
     if record.claimed {
         return Err(Error::AlreadyClaimed);
     }
@@ -464,7 +494,11 @@ pub(crate) fn claim(env: Env, winner: Address, bounty_id: u64) -> Result<(), Err
     }
     let b = storage::get_bounty(&env, bounty_id).ok_or(Error::BountyNotFound)?;
     record.claimed = true;
-    storage::set_claim(&env, bounty_id, &record);
+    if split {
+        storage::set_split_claim(&env, bounty_id, &winner, &record);
+    } else {
+        storage::set_claim(&env, bounty_id, &record);
+    }
     undefer(&env, &b.token, record.net)?;
     let mut t = storage::get_totals(&env, &b.token);
     t.record_claim(record.net)?;
