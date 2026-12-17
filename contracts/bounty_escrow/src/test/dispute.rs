@@ -1,10 +1,12 @@
 use soroban_sdk::{
     testutils::{Address as _, Events as _},
+    token::StellarAssetClient,
     Address, BytesN, Event,
+    testutils::{Address as _, Events as _},
 };
 
 use super::setup::*;
-use crate::{events::EvidenceRecorded, Error, Status};
+use crate::{Error, Status, events::EvidenceRecorded};
 
 #[test]
 fn maintainer_and_arbiter_can_open() {
@@ -15,6 +17,39 @@ fn maintainer_and_arbiter_can_open() {
     c.client.open_dispute(&c.arbiter, &b);
     assert_eq!(c.client.get_bounty(&a).status, Status::Disputed);
     assert_eq!(c.client.get_bounty(&b).status, Status::Disputed);
+}
+
+#[test]
+fn get_dispute_returns_record_and_expiry_for_open_and_expired_disputes() {
+    let c = Ctx::new();
+    let id = c.fund(1);
+    assert_eq!(c.client.get_dispute(&id), None);
+
+    let opened_at = c.now();
+    let timeout = c.client.get_dispute_timeout();
+    c.client.open_dispute(&c.arbiter, &id);
+    let dispute = c.client.get_dispute(&id).unwrap().unwrap();
+    assert_eq!(dispute.0.opened_at, opened_at);
+    assert_eq!(dispute.1, opened_at + timeout);
+
+    c.set_time(dispute.1);
+    c.client.expire_dispute(&c.maintainer, &id);
+    assert_eq!(c.client.get_dispute(&id), Some(dispute));
+}
+
+#[test]
+fn get_dispute_reports_expiry_overflow() {
+    let c = Ctx::new();
+    let id = disputed(&c);
+    c.client.set_dispute_timeout(&c.admin, &u64::MAX);
+
+    assert_eq!(
+        c.client
+            .try_get_dispute(&id)
+            .unwrap_err()
+            .unwrap(),
+        Error::Overflow
+    );
 }
 
 #[test]
@@ -69,6 +104,64 @@ fn resolve_full_to_winner() {
     assert_eq!(c.bal(&c.token, &c.maintainer), m0);
     assert_eq!(c.client.get_bounty(&id).status, Status::Resolved);
     assert_eq!(c.client.active_bounty(&REPO, &1), None);
+    c.assert_invariant(&c.token);
+}
+
+#[test]
+fn resolve_defers_failed_winner_transfer_until_claim() {
+    let c = Ctx::new();
+    let id = disputed(&c);
+    StellarAssetClient::new(&c.env, &c.token).set_authorized(&c.winner, &false);
+
+    let settlement = c
+        .client
+        .resolve(&c.arbiter, &id, &Some(c.winner.clone()), &10_000);
+
+    assert!(settlement.winner_deferred);
+    assert_eq!(settlement.winner_net, 97 * UNIT);
+    assert_eq!(
+        c.client.get_claim(&id),
+        Some(crate::ClaimRecord {
+            winner: c.winner.clone(),
+            net: 97 * UNIT,
+            claimed: false,
+        })
+    );
+    assert_eq!(c.client.claimable_total(&c.token), 97 * UNIT);
+    let totals = c.client.get_totals(&c.token);
+    assert_eq!(totals.funded, 100 * UNIT);
+    assert_eq!(totals.released_net, 0);
+    assert_eq!(totals.fees, 3 * UNIT);
+    assert_eq!(totals.accrued_fees, 3 * UNIT);
+    assert_eq!(totals.refunded, 0);
+    assert_eq!(totals.held, 0);
+    assert_eq!(c.contract_bal(&c.token), 100 * UNIT);
+    assert_eq!(
+        c.contract_bal(&c.token),
+        c.client.claimable_total(&c.token) + totals.accrued_fees
+    );
+
+    StellarAssetClient::new(&c.env, &c.token).set_authorized(&c.winner, &true);
+    c.client.claim(&c.winner, &id);
+
+    assert_eq!(c.bal(&c.token, &c.winner), 97 * UNIT);
+    assert_eq!(
+        c.client.get_claim(&id),
+        Some(crate::ClaimRecord {
+            winner: c.winner.clone(),
+            net: 97 * UNIT,
+            claimed: true,
+        })
+    );
+    assert_eq!(c.client.claimable_total(&c.token), 0);
+    let totals = c.client.get_totals(&c.token);
+    assert_eq!(totals.funded, 100 * UNIT);
+    assert_eq!(totals.released_net, 97 * UNIT);
+    assert_eq!(totals.fees, 3 * UNIT);
+    assert_eq!(totals.accrued_fees, 3 * UNIT);
+    assert_eq!(totals.refunded, 0);
+    assert_eq!(totals.held, 0);
+    assert_eq!(c.contract_bal(&c.token), 3 * UNIT);
     c.assert_invariant(&c.token);
 }
 
