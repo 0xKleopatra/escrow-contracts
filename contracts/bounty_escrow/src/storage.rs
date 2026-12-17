@@ -168,6 +168,11 @@ pub fn peek_bounty(env: &Env, id: u64) -> Option<Bounty> {
     read_bounty(env, id, false)
 }
 
+/// Reads only the mutable bounty state without extending its TTL.
+pub fn peek_bounty_state(env: &Env, id: u64) -> Option<BountyState> {
+    read_persistent(env, &DataKey::BountyState(id), false)
+}
+
 /// Extends both entries of a bounty using the normal TTL policy.
 pub fn bump_bounty(env: &Env, id: u64) {
     bump_persistent(env, &DataKey::BountyTerms(id));
@@ -240,6 +245,11 @@ pub fn get_totals(env: &Env, token: &Address) -> Totals {
     read_persistent(env, &key, false).unwrap_or_default()
 }
 
+/// Reads deferred credits without extending their TTL.
+pub fn peek_claimable_total(env: &Env, token: &Address) -> i128 {
+    read_persistent(env, &DataKey::ClaimableTotal(token.clone()), false).unwrap_or(0)
+}
+
 pub fn set_totals(env: &Env, token: &Address, t: &Totals) {
     let key = DataKey::Totals(token.clone());
     write_persistent(env, &key, t);
@@ -272,6 +282,10 @@ pub fn get_dispute(env: &Env, id: u64) -> Option<DisputeRecord> {
     v
 }
 
+pub fn peek_dispute(env: &Env, id: u64) -> Option<DisputeRecord> {
+    read_persistent(env, &DataKey::Dispute(id), false)
+}
+
 pub fn set_dispute(env: &Env, id: u64, r: &DisputeRecord) {
     let key = DataKey::Dispute(id);
     env.storage().persistent().set(&key, r);
@@ -289,6 +303,10 @@ pub fn get_top_ups(env: &Env, id: u64) -> u32 {
     }
 }
 
+pub fn peek_top_ups(env: &Env, id: u64) -> u32 {
+    read_persistent(env, &DataKey::TopUps(id), false).unwrap_or(0)
+}
+
 pub fn set_top_ups(env: &Env, id: u64, n: u32) {
     let key = DataKey::TopUps(id);
     env.storage().persistent().set(&key, &n);
@@ -302,6 +320,10 @@ pub fn get_claim(env: &Env, id: u64) -> Option<ClaimRecord> {
         bump_persistent(env, &key);
     }
     v
+}
+
+pub fn peek_claim(env: &Env, id: u64) -> Option<ClaimRecord> {
+    env.storage().persistent().get(&DataKey::Claim(id))
 }
 
 pub fn set_claim(env: &Env, id: u64, r: &ClaimRecord) {
@@ -336,6 +358,13 @@ pub fn get_claimable_total(env: &Env, token: &Address) -> i128 {
     }
 }
 
+pub fn peek_claimable_total(env: &Env, token: &Address) -> i128 {
+    env.storage()
+        .persistent()
+        .get(&DataKey::ClaimableTotal(token.clone()))
+        .unwrap_or(0)
+}
+
 pub fn set_claimable_total(env: &Env, token: &Address, v: i128) {
     let key = DataKey::ClaimableTotal(token.clone());
     env.storage().persistent().set(&key, &v);
@@ -354,6 +383,14 @@ pub fn get_relayer_limit(env: &Env, token: &Address) -> Option<RelayerLimit> {
         bump_persistent(env, &key);
     }
     value
+}
+
+pub fn peek_relayer_limit(env: &Env, token: &Address) -> Option<RelayerLimit> {
+    let key = DataKey::RelayerLimit(token.clone());
+    env.storage()
+        .instance()
+        .get(&key)
+        .or_else(|| env.storage().persistent().get(&key))
 }
 
 pub fn set_relayer_limit(env: &Env, token: &Address, limit: &RelayerLimit) {
@@ -379,6 +416,10 @@ pub fn get_relayer_usage(env: &Env, token: &Address) -> RelayerUsage {
         bump_persistent(env, &key);
     }
     value.unwrap_or_default()
+}
+
+pub fn peek_relayer_usage(env: &Env, token: &Address) -> RelayerUsage {
+    read_persistent(env, &DataKey::RelayerUsage(token.clone()), false).unwrap_or_default()
 }
 
 pub fn set_relayer_usage(env: &Env, token: &Address, usage: &RelayerUsage) {
