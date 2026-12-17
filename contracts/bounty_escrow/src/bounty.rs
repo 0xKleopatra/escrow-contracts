@@ -557,6 +557,45 @@ pub(crate) fn get_dispute_timeout(env: Env) -> u64 {
     storage::dispute_timeout(&env)
 }
 
+pub(crate) fn get_dispute(
+    env: Env,
+    bounty_id: u64,
+) -> Result<Option<(DisputeRecord, u64)>, Error> {
+    let Some(record) = storage::peek_dispute(&env, bounty_id) else {
+        return Ok(None);
+    };
+    let expires_at = record
+        .opened_at
+        .checked_add(storage::dispute_timeout(&env))
+        .ok_or(Error::Overflow)?;
+    Ok(Some((record, expires_at)))
+}
+
+pub(crate) fn top_ups_used(env: Env, bounty_id: u64) -> u32 {
+    storage::peek_top_ups(&env, bounty_id)
+}
+
+pub(crate) fn get_relayer_limit(env: Env, token: Address) -> Option<RelayerLimit> {
+    storage::peek_relayer_limit(&env, &token)
+}
+
+pub(crate) fn relayer_remaining(env: Env, token: Address) -> Option<RelayerQuota> {
+    let limit = storage::peek_relayer_limit(&env, &token)?;
+    let now = env.ledger().timestamp();
+    let usage = storage::peek_relayer_usage(&env, &token);
+    let window_ends_at = usage.window_start.saturating_add(limit.window_secs);
+    let (used, resets_at) = if now >= window_ends_at {
+        (0, now.saturating_add(limit.window_secs))
+    } else {
+        (usage.released, window_ends_at)
+    };
+    Some(RelayerQuota {
+        used,
+        remaining: limit.cap.saturating_sub(used).max(0),
+        resets_at,
+    })
+}
+
 pub(crate) fn bounty_count(env: Env) -> u64 {
     storage::bounty_count(&env)
 }

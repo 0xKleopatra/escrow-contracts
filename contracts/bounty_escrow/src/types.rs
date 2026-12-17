@@ -103,6 +103,14 @@ pub struct RelayerLimit {
 }
 
 #[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RelayerQuota {
+    pub used: i128,
+    pub remaining: i128,
+    pub resets_at: u64,
+}
+
+#[contracttype]
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct RelayerUsage {
     pub window_start: u64,
