@@ -15,20 +15,17 @@ extern crate std;
 mod test;
 
 use soroban_sdk::{
-    contract, contractimpl, symbol_short, token, Address, BytesN, ContractExecutable, Env, Symbol,
-    Vec,
+    Address, BytesN, ContractExecutable, Env, Symbol, Vec, contract, contractimpl, symbol_short,
+    token,
 };
 
 pub use errors::Error;
 use math::{add, sub};
 pub use types::{
-    Bounty, Config, DataKey, FundBountyParams, InitParams, SplitPayout, Status, TokenLimits,
-    ClaimRecord, Totals, WinnerShare,
+    Bounty, ClaimRecord, Config, DataKey, DisputeRecord, FundBountyParams, InitParams,
+    RelayerLimit, RelayerQuota, SplitPayout, Status, TokenLimits, Totals, WinnerShare,
 };
-use types::{
-    DisputeRecord, PendingUpgrade, RefundSettlement, RelayerLimit, ReleaseSettlement,
-    ResolveSettlement,
-};
+use types::{PendingUpgrade, RefundSettlement, ReleaseSettlement, ResolveSettlement};
 
 /// Top-ups per bounty. Bounds storage and event volume.
 const MAX_TOP_UPS: u32 = 10;
@@ -441,6 +438,13 @@ impl BountyEscrow {
         bounty::top_up(env, maintainer, bounty_id, extra)
     }
 
+    /// Returns how many times a bounty has been topped up, or zero if it has no recorded top-ups.
+    ///
+    /// This read-only view does not extend storage TTL.
+    pub fn top_ups_used(env: Env, bounty_id: u64) -> u32 {
+        bounty::top_ups_used(env, bounty_id)
+    }
+
     /// Returns a timed-out disputed bounty back to `Status::Open` without deciding a winner.
     ///
     /// # Caller
@@ -541,6 +545,11 @@ impl BountyEscrow {
         bounty::get_bounty(env, id)
     }
 
+    /// Returns only bounty status and winner without extending the bounty-state TTL.
+    pub fn get_bounty_status(env: Env, id: u64) -> Result<(Status, Option<Address>), Error> {
+        bounty::get_bounty_status(env, id)
+    }
+
     /// Returns the active bounty for an issue without extending any storage TTL.
     pub fn get_bounty_by_issue(env: Env, repo_id: u64, issue: u64) -> Option<Bounty> {
         bounty::get_bounty_by_issue(env, repo_id, issue)
@@ -586,6 +595,11 @@ impl BountyEscrow {
     /// Returns zeroed totals if no operations have occurred for the token; never reverts.
     pub fn get_totals(env: Env, token: Address) -> Totals {
         bounty::get_totals(env, token)
+    }
+
+    /// Returns the contract's actual token balance and its expected accounted balance.
+    pub fn token_balance(env: Env, token: Address) -> Result<(i128, i128), Error> {
+        bounty::token_balance(env, token)
     }
 
     /// Returns allowlist limits (minimum and maximum deposit bounds) for a token address.
@@ -836,6 +850,24 @@ impl BountyEscrow {
         bounty::get_dispute_timeout(env)
     }
 
+    /// Returns the dispute record and its current expiry timestamp, or `None` if no dispute exists.
+    ///
+    /// # Caller
+    /// Read-only query; requires no authentication and does not extend storage TTL.
+    ///
+    /// # Checks
+    /// Uses the currently configured dispute timeout.
+    ///
+    /// # Errors
+    /// - `None`: No dispute record exists for this bounty.
+    /// - `Error::Overflow`: The expiry timestamp cannot be represented as a `u64`.
+    pub fn get_dispute(
+        env: Env,
+        bounty_id: u64,
+    ) -> Result<Option<(DisputeRecord, u64)>, Error> {
+        bounty::get_dispute(env, bounty_id)
+    }
+
     /// Configures a rolling rate-limit window and maximum release cap for automated relayer payouts of a token.
     ///
     /// # Caller
@@ -875,6 +907,31 @@ impl BountyEscrow {
     /// - `Error::RelayerLimitNotSet`: `token` has no relayer limit to remove.
     pub fn remove_relayer_limit(env: Env, admin: Address, token: Address) -> Result<(), Error> {
         admin::remove_relayer_limit(env, admin, token)
+    }
+
+    /// Returns the configured rolling-window limit for a token, if one is set.
+    ///
+    /// # Caller
+    /// Read-only query; requires no authentication and does not extend storage TTL.
+    ///
+    /// # Errors
+    /// Returns `None` if the token has no relayer limit; never reverts.
+    pub fn get_relayer_limit(env: Env, token: Address) -> Option<RelayerLimit> {
+        bounty::get_relayer_limit(env, token)
+    }
+
+    /// Returns the current relayer usage, remaining quota, and window reset time, if limited.
+    ///
+    /// # Caller
+    /// Read-only query; requires no authentication and does not extend storage TTL.
+    ///
+    /// # Checks
+    /// Expired windows are reported as unused and reset from the current ledger timestamp.
+    ///
+    /// # Errors
+    /// Returns `None` if the token has no relayer limit; never reverts.
+    pub fn relayer_remaining(env: Env, token: Address) -> Option<RelayerQuota> {
+        bounty::relayer_remaining(env, token)
     }
 
     /// Updates the timelock delay required before proposed contract bytecode upgrades can execute.
@@ -973,6 +1030,15 @@ impl BountyEscrow {
         bounty::quote_release(env, bounty_id)
     }
 
+    /// Read-only fee and per-winner payout preview for a split release.
+    pub fn quote_release_split(
+        env: Env,
+        bounty_id: u64,
+        winners: Vec<WinnerShare>,
+    ) -> Result<(i128, Vec<SplitPayout>), Error> {
+        bounty::quote_release_split(env, bounty_id, winners)
+    }
+
     /// Read-only fee and split preview for resolve using the bounty's snapshotted fee_bps.
     pub fn quote_resolve(
         env: Env,
@@ -1041,10 +1107,10 @@ fn settle(
         match &winner {
             None => return Err(Error::InvalidSplit),
             Some(w) if *w == b.maintainer || *w == env.current_contract_address() => {
-                return Err(Error::SelfPayout)
+                return Err(Error::SelfPayout);
             }
             Some(w) if *w == cfg.arbiter || *w == cfg.treasury => {
-                return Err(Error::ConflictOfInterest)
+                return Err(Error::ConflictOfInterest);
             }
             Some(_) => {}
         }
