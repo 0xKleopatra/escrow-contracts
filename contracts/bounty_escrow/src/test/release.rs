@@ -405,6 +405,74 @@ fn deferred_claim_succeeds_once_and_rejects_second_claim() {
     assert_eq!(r.unwrap_err().unwrap(), Error::AlreadyClaimed);
 }
 
+#[test]
+fn deferred_claimable_total_accumulates_and_claims_out_of_order() {
+    let c = Ctx::new();
+    let first = c.fund(1);
+    let second = c.fund(2);
+    StellarAssetClient::new(&c.env, &c.token).set_authorized(&c.winner, &false);
+
+    assert!(c.client.release(&c.maintainer, &first, &c.winner).deferred);
+    assert_eq!(c.client.claimable_total(&c.token), 97 * UNIT);
+    assert!(c.client.release(&c.maintainer, &second, &c.winner).deferred);
+    assert_eq!(c.client.claimable_total(&c.token), 194 * UNIT);
+
+    StellarAssetClient::new(&c.env, &c.token).set_authorized(&c.winner, &true);
+    c.client.claim(&c.winner, &second);
+    assert_eq!(c.client.claimable_total(&c.token), 97 * UNIT);
+    c.client.claim(&c.winner, &first);
+    assert_eq!(c.client.claimable_total(&c.token), 0);
+    assert_eq!(c.bal(&c.token, &c.winner), 194 * UNIT);
+    assert_eq!(c.contract_bal(&c.token), 6 * UNIT);
+    c.assert_invariant(&c.token);
+}
+
+#[test]
+fn deferred_claim_works_while_paused() {
+    let c = Ctx::new();
+    let id = c.fund(1);
+    StellarAssetClient::new(&c.env, &c.token).set_authorized(&c.winner, &false);
+    c.client.release(&c.maintainer, &id, &c.winner);
+    StellarAssetClient::new(&c.env, &c.token).set_authorized(&c.winner, &true);
+
+    c.client.pause(&c.admin);
+    c.client.claim(&c.winner, &id);
+
+    assert_eq!(c.bal(&c.token, &c.winner), 97 * UNIT);
+    assert_eq!(c.client.claimable_total(&c.token), 0);
+}
+
+#[test]
+fn deferred_claim_works_after_token_is_removed() {
+    let c = Ctx::new();
+    let id = c.fund(1);
+    StellarAssetClient::new(&c.env, &c.token).set_authorized(&c.winner, &false);
+    c.client.release(&c.maintainer, &id, &c.winner);
+    StellarAssetClient::new(&c.env, &c.token).set_authorized(&c.winner, &true);
+
+    c.client.remove_token(&c.admin, &c.token);
+    c.client.claim(&c.winner, &id);
+
+    assert_eq!(c.bal(&c.token, &c.winner), 97 * UNIT);
+    assert_eq!(c.client.claimable_total(&c.token), 0);
+    assert_eq!(c.contract_bal(&c.token), 3 * UNIT);
+    c.assert_invariant(&c.token);
+}
+
+#[test]
+fn deferred_claim_requires_winner_auth_without_mocked_auth() {
+    let c = Ctx::new();
+    let id = c.fund(1);
+    StellarAssetClient::new(&c.env, &c.token).set_authorized(&c.winner, &false);
+    c.client.release(&c.maintainer, &id, &c.winner);
+    StellarAssetClient::new(&c.env, &c.token).set_authorized(&c.winner, &true);
+
+    c.env.set_auths(&[]);
+    assert!(c.client.try_claim(&c.winner, &id).is_err());
+    assert_eq!(c.client.claimable_total(&c.token), 97 * UNIT);
+    assert_eq!(c.bal(&c.token, &c.winner), 0);
+}
+
 // ── Relayer limit coverage (#298, #299, #300, #301) ─────────────────────────
 
 fn fund_token2(c: &Ctx, issue: u64) -> u64 {
