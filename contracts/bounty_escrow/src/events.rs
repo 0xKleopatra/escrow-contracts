@@ -20,6 +20,8 @@ pub struct Funded {
     pub token: Address,
     pub amount: i128,
     pub fee_bps: u32,
+    /// Snapshotted grace period (seconds); refundable at `deadline + grace_secs`.
+    pub grace_secs: u64,
     pub deadline: u64,
     pub relayer_allowed: bool,
 }

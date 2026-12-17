@@ -24,3 +24,4 @@ mod release;
 mod setup;
 mod token_fee;
 mod ttl;
+mod views;

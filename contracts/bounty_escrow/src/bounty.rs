@@ -72,6 +72,7 @@ pub(crate) fn fund_bounty(env: Env, params: FundBountyParams) -> Result<u64, Err
         token,
         amount,
         fee_bps: limits.fee_bps.unwrap_or(cfg.fee_bps),
+        grace_secs: cfg.grace_secs,
         deadline,
         relayer_allowed,
     }
@@ -477,6 +478,16 @@ pub(crate) fn claim(env: Env, winner: Address, bounty_id: u64) -> Result<(), Err
 
 pub(crate) fn get_bounty(env: Env, id: u64) -> Result<Bounty, Error> {
     storage::get_bounty(&env, id).ok_or(Error::BountyNotFound)
+}
+
+/// Returns the deferred claim for a bounty without extending any storage TTL.
+pub(crate) fn get_claim(env: Env, bounty_id: u64) -> Option<ClaimRecord> {
+    storage::peek_claim(&env, bounty_id)
+}
+
+/// Returns the sum of unclaimed winner credits for a token without extending any storage TTL.
+pub(crate) fn claimable_total(env: Env, token: Address) -> i128 {
+    storage::peek_claimable_total(&env, &token)
 }
 
 /// Returns the active bounty for an issue without extending any storage TTL.

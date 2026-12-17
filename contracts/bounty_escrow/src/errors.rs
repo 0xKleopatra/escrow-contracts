@@ -225,4 +225,11 @@ pub enum Error {
     /// Entry points: `set_token`
     /// Recovery: Validate token configuration form; ensure minimum deposit is positive and maximum deposit is greater than or equal to minimum.
     InvalidLimits = 31,
+
+    /// The pending upgrade's execution window after `eta` has closed; it can no longer be executed.
+    ///
+    /// Code: 32
+    /// Entry points: `execute_upgrade`
+    /// Recovery: Inform admin that the proposal expired unexecuted; cancel it and propose the upgrade again to restart the timelock.
+    UpgradeExpired = 32,
 }
