@@ -338,9 +338,37 @@ fn token_changes_emit_dedicated_events() {
         .register_stellar_asset_contract_v2(Address::generate(&c.env))
         .address();
     c.client.set_token(&c.admin, &token, &1, &UNIT, &None);
-    assert!(!c.env.events().all().events().is_empty());
+    let set_event = crate::events::TokenSet {
+        token: token.clone(),
+        min: 1,
+        max: UNIT,
+        fee_bps: None,
+    }
+    .to_xdr(&c.env, &c.client.address);
+    assert!(c.env.events().all().events().contains(&set_event));
+
     c.client.remove_token(&c.admin, &token);
-    assert!(!c.env.events().all().events().is_empty());
+    let removed_event = crate::events::TokenRemoved {
+        token: token.clone(),
+    }
+    .to_xdr(&c.env, &c.client.address);
+    assert_eq!(c.env.events().all().events().len(), 1);
+    assert!(c.env.events().all().events().contains(&removed_event));
+}
+
+#[test]
+fn remove_relayer_limit_clears_limit_and_rejects_missing() {
+    let c = Ctx::new();
+    c.client.set_relayer_limit(&c.admin, &c.token, &DAY, &UNIT);
+    c.client.remove_relayer_limit(&c.admin, &c.token);
+    let changed_event = crate::events::ConfigChanged {
+        field: soroban_sdk::symbol_short!("rlimit"),
+    }
+    .to_xdr(&c.env, &c.client.address);
+    assert!(c.env.events().all().events().contains(&changed_event));
+
+    let r = c.client.try_remove_relayer_limit(&c.admin, &c.token);
+    assert_eq!(r.unwrap_err().unwrap(), Error::RelayerLimitNotSet);
 }
 
 #[test]
@@ -811,6 +839,10 @@ fn all_state_changing_entry_points_before_init_return_not_initialized() {
             cl.try_set_relayer_limit(&a, &tok, &1, &UNIT)
                 .unwrap_err()
                 .unwrap(),
+        ),
+        (
+            "remove_relayer_limit",
+            cl.try_remove_relayer_limit(&a, &tok).unwrap_err().unwrap(),
         ),
         (
             "set_upgrade_delay",
