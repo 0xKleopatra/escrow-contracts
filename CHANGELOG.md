@@ -12,6 +12,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 ## [Unreleased]
 
 ### Added
+- **Dispute, top-up, and relayer quota views (#277, #279, #280):** Added non-bumping views for dispute expiry, top-up count, configured relayer limits, and remaining relayer quota.
+- **Multi-token fee withdrawal coverage (#289):** Added a regression test asserting fee balances and withdrawal events are isolated by token.
 - **`LICENSE`**: Added Apache-2.0 license file, set package license field in `Cargo.toml`, and referenced in `README.md` (#118).
 - **Issue & Pull Request Templates**: Added GitHub bug report (`bug_report.md`), feature request (`feature_request.md`), and PR checklist (`pull_request_template.md`) templates referencing `docs/CONTRACT.md` and verifying tests, error numbering, and documentation sync (#122).
 - **Public Entry Point Rustdoc**: Wrote comprehensive `///` rustdoc documentation for all 36 public contract entry points in `contracts/bounty_escrow/src/lib.rs` detailing caller authorization, validation checks, and returned errors (#123).

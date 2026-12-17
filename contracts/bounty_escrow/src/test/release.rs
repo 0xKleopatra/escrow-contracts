@@ -547,6 +547,53 @@ fn relayer_usage_is_isolated_per_token() {
 }
 
 #[test]
+fn relayer_quota_views_report_usage_and_expired_windows() {
+    let c = Ctx::new();
+    assert_eq!(c.client.get_relayer_limit(&c.token), None);
+    assert_eq!(c.client.relayer_remaining(&c.token), None);
+
+    let cap = 200 * UNIT;
+    c.client
+        .set_relayer_limit(&c.admin, &c.token, &DAY, &cap);
+    assert_eq!(
+        c.client.get_relayer_limit(&c.token),
+        Some(crate::RelayerLimit {
+            window_secs: DAY,
+            cap,
+        })
+    );
+    assert_eq!(
+        c.client.relayer_remaining(&c.token),
+        Some(crate::RelayerQuota {
+            used: 0,
+            remaining: cap,
+            resets_at: c.now() + DAY,
+        })
+    );
+
+    let id = c.fund(1);
+    c.client.release(&c.relayer, &id, &c.winner);
+    assert_eq!(
+        c.client.relayer_remaining(&c.token),
+        Some(crate::RelayerQuota {
+            used: 100 * UNIT,
+            remaining: 100 * UNIT,
+            resets_at: c.now() + DAY,
+        })
+    );
+
+    c.set_time(c.now() + DAY);
+    assert_eq!(
+        c.client.relayer_remaining(&c.token),
+        Some(crate::RelayerQuota {
+            used: 0,
+            remaining: cap,
+            resets_at: c.now() + DAY,
+        })
+    );
+}
+
+#[test]
 fn relayer_limit_window_anchored_at_zero_when_ledger_time_is_small() {
     let c = Ctx::new();
     // Ledger time well below window_secs, usage never initialised.

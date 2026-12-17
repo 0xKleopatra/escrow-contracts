@@ -179,8 +179,27 @@ pub(crate) fn set_admin(env: Env, admin: Address, new_admin: Address) -> Result<
     Ok(())
 }
 
-pub(crate) fn pause(env: Env, admin: Address) -> Result<(), Error> {
+/// #266: admin-only. Sets or clears the optional fast-pause guardian.
+pub(crate) fn set_guardian(
+    env: Env,
+    admin: Address,
+    guardian: Option<Address>,
+) -> Result<(), Error> {
     let mut c = require_admin(&env, &admin)?;
+    c.guardian = guardian.clone();
+    storage::set_config(&env, &c);
+    events::GuardianSet { guardian }.publish(&env);
+    Ok(())
+}
+
+/// #266: the admin or the guardian may pause. Only the admin may unpause (see `unpause`).
+pub(crate) fn pause(env: Env, admin: Address) -> Result<(), Error> {
+    let mut c = storage::get_config(&env)?;
+    if admin == c.admin || c.guardian.as_ref() == Some(&admin) {
+        admin.require_auth();
+    } else {
+        return Err(Error::Unauthorized);
+    }
     c.paused = true;
     storage::set_config(&env, &c);
     events::Paused {}.publish(&env);

@@ -19,6 +19,39 @@ fn maintainer_and_arbiter_can_open() {
 }
 
 #[test]
+fn get_dispute_returns_record_and_expiry_for_open_and_expired_disputes() {
+    let c = Ctx::new();
+    let id = c.fund(1);
+    assert_eq!(c.client.get_dispute(&id), None);
+
+    let opened_at = c.now();
+    let timeout = c.client.get_dispute_timeout();
+    c.client.open_dispute(&c.arbiter, &id);
+    let dispute = c.client.get_dispute(&id).unwrap().unwrap();
+    assert_eq!(dispute.0.opened_at, opened_at);
+    assert_eq!(dispute.1, opened_at + timeout);
+
+    c.set_time(dispute.1);
+    c.client.expire_dispute(&c.maintainer, &id);
+    assert_eq!(c.client.get_dispute(&id), Some(dispute));
+}
+
+#[test]
+fn get_dispute_reports_expiry_overflow() {
+    let c = Ctx::new();
+    let id = disputed(&c);
+    c.client.set_dispute_timeout(&c.admin, &u64::MAX);
+
+    assert_eq!(
+        c.client
+            .try_get_dispute(&id)
+            .unwrap_err()
+            .unwrap(),
+        Error::Overflow
+    );
+}
+
+#[test]
 fn random_cannot_open() {
     let c = Ctx::new();
     let id = c.fund(1);

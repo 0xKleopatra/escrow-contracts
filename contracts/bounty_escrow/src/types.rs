@@ -103,6 +103,14 @@ pub struct RelayerLimit {
 }
 
 #[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RelayerQuota {
+    pub used: i128,
+    pub remaining: i128,
+    pub resets_at: u64,
+}
+
+#[contracttype]
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct RelayerUsage {
     pub window_start: u64,
@@ -271,10 +279,13 @@ impl Totals {
 }
 
 /// Written by `open_dispute`. Its presence means the bounty has used its one dispute.
+/// `opened_by` is the maintainer or arbiter that opened it; `None` only for records
+/// written before #273.
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct DisputeRecord {
     pub opened_at: u64,
+    pub opened_by: Option<Address>,
 }
 
 /// A winner payout that could not be transferred at release time (for example, no trustline).

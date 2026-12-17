@@ -95,6 +95,12 @@ pub struct ConfigChanged {
     pub field: Symbol,
 }
 
+/// #266: emitted by `set_guardian`. `guardian` is `None` when the guardian is cleared.
+#[contractevent(topics = ["bounty", "guardian_set"])]
+pub struct GuardianSet {
+    pub guardian: Option<Address>,
+}
+
 #[contractevent(topics = ["bounty", "token_set"])]
 pub struct TokenSet {
     #[topic]
@@ -170,4 +176,13 @@ pub struct EvidenceRecorded {
     pub arbiter: Address,
     /// SHA-256 digest of the evidence bundle; see docs/CONTRACT.md.
     pub evidence_hash: BytesN<32>,
+}
+
+/// The maintainer's payout could not be transferred now; the amount is claimable with `claim_maintainer`.
+#[contractevent(topics = ["bounty", "maintainer_deferred"])]
+pub struct MaintainerDeferred {
+    #[topic]
+    pub id: u64,
+    pub maintainer: Address,
+    pub amount: i128,
 }

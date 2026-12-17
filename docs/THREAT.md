@@ -54,6 +54,14 @@ Pausing is deliberately narrow: it blocks `fund_bounty` and `top_up` only, so a 
 - A malicious or upgradeable token SAC on the allowlist can invalidate the accounting invariant; allowlisting is an admin trust decision.
 - `expire_dispute` returns a bounty to `Open` without judging the merits, so a missing arbiter delays resolution but cannot decide who is right.
 
+## Maintainer who is also the arbiter (#268)
+
+A single key cannot be both the maintainer and the arbiter of the same bounty. Without this check the maintainer could open a dispute on their own bounty and call `resolve` with `winner_bps = 0`, taking the whole pot immediately, bypassing the refund deadline.
+
+- `fund_bounty` rejects `maintainer == arbiter` with `ConflictOfInterest`.
+- `open_dispute` and the shared settle path (`resolve`, `resolve_with_evidence`) also reject a bounty whose maintainer equals the *current* arbiter, so rotating `set_arbiter` onto an existing maintainer cannot unlock a dispute.
+- Residual: a bounty funded before the arbiter was rotated onto its maintainer is blocked from dispute and settlement; it can still be released or refunded through the normal paths.
+
 ## Related issues and references
 
 - [#126 — worked fee and split examples](https://github.com/Soroban-escrow/escrow-contracts/issues/126)

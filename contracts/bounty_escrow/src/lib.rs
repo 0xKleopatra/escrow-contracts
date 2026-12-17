@@ -22,13 +22,10 @@ use soroban_sdk::{
 pub use errors::Error;
 use math::{add, sub};
 pub use types::{
-    Bounty, Config, DataKey, FundBountyParams, InitParams, SplitPayout, Status, TokenLimits,
-    ClaimRecord, Totals, WinnerShare,
+    Bounty, ClaimRecord, Config, DataKey, DisputeRecord, FundBountyParams, InitParams,
+    RelayerLimit, RelayerQuota, SplitPayout, Status, TokenLimits, Totals, WinnerShare,
 };
-use types::{
-    DisputeRecord, PendingUpgrade, RefundSettlement, RelayerLimit, ReleaseSettlement,
-    ResolveSettlement,
-};
+use types::{PendingUpgrade, RefundSettlement, ReleaseSettlement, ResolveSettlement};
 
 /// Top-ups per bounty. Bounds storage and event volume.
 const MAX_TOP_UPS: u32 = 10;
@@ -63,6 +60,34 @@ fn defer(env: &Env, token: &Address, net: i128) -> Result<(), Error> {
 fn undefer(env: &Env, token: &Address, net: i128) -> Result<(), Error> {
     let total = storage::get_claimable_total(env, token);
     storage::set_claimable_total(env, token, sub(total, net)?);
+    Ok(())
+}
+
+/// Records a maintainer credit whose transfer failed (e.g. frozen or clawback token). Collected with `claim_maintainer`.
+fn defer_maintainer(
+    env: &Env,
+    bounty_id: u64,
+    maintainer: &Address,
+    token: &Address,
+    net: i128,
+) -> Result<(), Error> {
+    storage::set_split_claim(
+        env,
+        bounty_id,
+        maintainer,
+        &ClaimRecord {
+            winner: maintainer.clone(),
+            net,
+            claimed: false,
+        },
+    );
+    defer(env, token, net)?;
+    events::MaintainerDeferred {
+        id: bounty_id,
+        maintainer: maintainer.clone(),
+        amount: net,
+    }
+    .publish(env);
     Ok(())
 }
 
@@ -413,6 +438,13 @@ impl BountyEscrow {
         bounty::top_up(env, maintainer, bounty_id, extra)
     }
 
+    /// Returns how many times a bounty has been topped up, or zero if it has no recorded top-ups.
+    ///
+    /// This read-only view does not extend storage TTL.
+    pub fn top_ups_used(env: Env, bounty_id: u64) -> u32 {
+        bounty::top_ups_used(env, bounty_id)
+    }
+
     /// Returns a timed-out disputed bounty back to `Status::Open` without deciding a winner.
     ///
     /// # Caller
@@ -450,6 +482,25 @@ impl BountyEscrow {
     /// - `Error::Overflow`: Arithmetic overflow updating totals.
     pub fn claim(env: Env, winner: Address, bounty_id: u64) -> Result<(), Error> {
         bounty::claim(env, winner, bounty_id)
+    }
+
+    /// Pays a deferred maintainer credit left by a refund or resolve whose maintainer transfer failed.
+    ///
+    /// # Caller
+    /// Requires authorization from `maintainer`.
+    ///
+    /// # Checks
+    /// - A deferred credit must exist for the maintainer on `bounty_id`.
+    /// - Credit must not already be claimed.
+    ///
+    /// # Errors
+    /// - `Error::BountyNotFound`: Bounty does not exist.
+    /// - `Error::NothingToClaim`: No deferred credit for this maintainer on this bounty.
+    /// - `Error::AlreadyClaimed`: Credit was already collected.
+    /// - `Error::Unauthorized`: Caller does not match the recorded recipient.
+    /// - `Error::Overflow`: Arithmetic overflow updating totals.
+    pub fn claim_maintainer(env: Env, maintainer: Address, bounty_id: u64) -> Result<(), Error> {
+        bounty::claim_maintainer(env, maintainer, bounty_id)
     }
 
     /// Returns the deferred payout record for a bounty, or `None` if none was ever created.
@@ -712,6 +763,8 @@ impl BountyEscrow {
 
     /// Pauses new bounty funding and top-ups; releases, refunds, and dispute resolutions remain active.
     ///
+    /// Callable by the admin or the configured guardian (#266). Only the admin can unpause.
+    ///
     /// Idempotent: calling `pause` while already paused succeeds and emits `Paused`.
     ///
     /// # Caller
@@ -725,6 +778,18 @@ impl BountyEscrow {
     /// - `Error::Unauthorized`: Caller is not the admin.
     pub fn pause(env: Env, admin: Address) -> Result<(), Error> {
         admin::pause(env, admin)
+    }
+
+    /// Sets or clears the optional guardian (#266). The guardian may call `pause` only.
+    ///
+    /// # Caller
+    /// Requires authorization from `admin`.
+    ///
+    /// # Errors
+    /// - `Error::NotInitialized`: Contract has not been initialized.
+    /// - `Error::Unauthorized`: Caller is not the admin.
+    pub fn set_guardian(env: Env, admin: Address, guardian: Option<Address>) -> Result<(), Error> {
+        admin::set_guardian(env, admin, guardian)
     }
 
     /// Resumes normal funding and top-up operations after being paused.
@@ -775,6 +840,24 @@ impl BountyEscrow {
         bounty::get_dispute_timeout(env)
     }
 
+    /// Returns the dispute record and its current expiry timestamp, or `None` if no dispute exists.
+    ///
+    /// # Caller
+    /// Read-only query; requires no authentication and does not extend storage TTL.
+    ///
+    /// # Checks
+    /// Uses the currently configured dispute timeout.
+    ///
+    /// # Errors
+    /// - `None`: No dispute record exists for this bounty.
+    /// - `Error::Overflow`: The expiry timestamp cannot be represented as a `u64`.
+    pub fn get_dispute(
+        env: Env,
+        bounty_id: u64,
+    ) -> Result<Option<(DisputeRecord, u64)>, Error> {
+        bounty::get_dispute(env, bounty_id)
+    }
+
     /// Configures a rolling rate-limit window and maximum release cap for automated relayer payouts of a token.
     ///
     /// # Caller
@@ -797,6 +880,31 @@ impl BountyEscrow {
         cap: i128,
     ) -> Result<(), Error> {
         admin::set_relayer_limit(env, admin, token, window_secs, cap)
+    }
+
+    /// Returns the configured rolling-window limit for a token, if one is set.
+    ///
+    /// # Caller
+    /// Read-only query; requires no authentication and does not extend storage TTL.
+    ///
+    /// # Errors
+    /// Returns `None` if the token has no relayer limit; never reverts.
+    pub fn get_relayer_limit(env: Env, token: Address) -> Option<RelayerLimit> {
+        bounty::get_relayer_limit(env, token)
+    }
+
+    /// Returns the current relayer usage, remaining quota, and window reset time, if limited.
+    ///
+    /// # Caller
+    /// Read-only query; requires no authentication and does not extend storage TTL.
+    ///
+    /// # Checks
+    /// Expired windows are reported as unused and reset from the current ledger timestamp.
+    ///
+    /// # Errors
+    /// Returns `None` if the token has no relayer limit; never reverts.
+    pub fn relayer_remaining(env: Env, token: Address) -> Option<RelayerQuota> {
+        bounty::relayer_remaining(env, token)
     }
 
     /// Updates the timelock delay required before proposed contract bytecode upgrades can execute.
@@ -1006,8 +1114,13 @@ fn settle(
         !winner_deferred,
     )?;
     storage::set_totals(env, &b.token, &t);
-    if maintainer_amount > 0 {
-        tok.transfer(&me, &b.maintainer, &maintainer_amount);
+    if maintainer_amount > 0
+        && !matches!(
+            tok.try_transfer(&me, &b.maintainer, &maintainer_amount),
+            Ok(Ok(()))
+        )
+    {
+        defer_maintainer(env, bounty_id, &b.maintainer, &b.token, maintainer_amount)?;
     }
     events::Resolved {
         id: bounty_id,

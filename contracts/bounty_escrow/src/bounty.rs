@@ -273,11 +273,11 @@ pub(crate) fn refund(
     t.record_refund(b.amount)?;
     storage::set_totals(&env, &b.token, &t);
 
-    token::Client::new(&env, &b.token).transfer(
-        &env.current_contract_address(),
-        &b.maintainer,
-        &b.amount,
-    );
+    let me = env.current_contract_address();
+    let tok = token::Client::new(&env, &b.token);
+    if !matches!(tok.try_transfer(&me, &b.maintainer, &b.amount), Ok(Ok(()))) {
+        defer_maintainer(&env, bounty_id, &b.maintainer, &b.token, b.amount)?;
+    }
     events::Refunded {
         id: bounty_id,
         amount: b.amount,
@@ -314,6 +314,7 @@ pub(crate) fn open_dispute(env: Env, caller: Address, bounty_id: u64) -> Result<
         bounty_id,
         &DisputeRecord {
             opened_at: env.ledger().timestamp(),
+            opened_by: Some(caller.clone()),
         },
     );
     b.status = Status::Disputed;
@@ -518,6 +519,40 @@ pub(crate) fn claim(env: Env, winner: Address, bounty_id: u64) -> Result<(), Err
     Ok(())
 }
 
+/// Pays a deferred maintainer credit (refund or settle maintainer leg whose transfer failed).
+pub(crate) fn claim_maintainer(env: Env, maintainer: Address, bounty_id: u64) -> Result<(), Error> {
+    maintainer.require_auth();
+    storage::get_config(&env)?;
+    let mut record =
+        storage::get_split_claim(&env, bounty_id, &maintainer).ok_or(Error::NothingToClaim)?;
+    if record.claimed {
+        return Err(Error::AlreadyClaimed);
+    }
+    if record.winner != maintainer {
+        return Err(Error::Unauthorized);
+    }
+    let b = storage::get_bounty(&env, bounty_id).ok_or(Error::BountyNotFound)?;
+    record.claimed = true;
+    storage::set_split_claim(&env, bounty_id, &maintainer, &record);
+    undefer(&env, &b.token, record.net)?;
+    let mut t = storage::get_totals(&env, &b.token);
+    t.record_claim(record.net)?;
+    storage::set_totals(&env, &b.token, &t);
+
+    token::Client::new(&env, &b.token).transfer(
+        &env.current_contract_address(),
+        &maintainer,
+        &record.net,
+    );
+    events::Claimed {
+        id: bounty_id,
+        winner: maintainer,
+        net: record.net,
+    }
+    .publish(&env);
+    Ok(())
+}
+
 pub(crate) fn get_bounty(env: Env, id: u64) -> Result<Bounty, Error> {
     storage::get_bounty(&env, id).ok_or(Error::BountyNotFound)
 }
@@ -555,6 +590,45 @@ pub(crate) fn get_token(env: Env, token: Address) -> Option<TokenLimits> {
 
 pub(crate) fn get_dispute_timeout(env: Env) -> u64 {
     storage::dispute_timeout(&env)
+}
+
+pub(crate) fn get_dispute(
+    env: Env,
+    bounty_id: u64,
+) -> Result<Option<(DisputeRecord, u64)>, Error> {
+    let Some(record) = storage::peek_dispute(&env, bounty_id) else {
+        return Ok(None);
+    };
+    let expires_at = record
+        .opened_at
+        .checked_add(storage::dispute_timeout(&env))
+        .ok_or(Error::Overflow)?;
+    Ok(Some((record, expires_at)))
+}
+
+pub(crate) fn top_ups_used(env: Env, bounty_id: u64) -> u32 {
+    storage::peek_top_ups(&env, bounty_id)
+}
+
+pub(crate) fn get_relayer_limit(env: Env, token: Address) -> Option<RelayerLimit> {
+    storage::peek_relayer_limit(&env, &token)
+}
+
+pub(crate) fn relayer_remaining(env: Env, token: Address) -> Option<RelayerQuota> {
+    let limit = storage::peek_relayer_limit(&env, &token)?;
+    let now = env.ledger().timestamp();
+    let usage = storage::peek_relayer_usage(&env, &token);
+    let window_ends_at = usage.window_start.saturating_add(limit.window_secs);
+    let (used, resets_at) = if now >= window_ends_at {
+        (0, now.saturating_add(limit.window_secs))
+    } else {
+        (usage.released, window_ends_at)
+    };
+    Some(RelayerQuota {
+        used,
+        remaining: limit.cap.saturating_sub(used).max(0),
+        resets_at,
+    })
 }
 
 pub(crate) fn bounty_count(env: Env) -> u64 {
