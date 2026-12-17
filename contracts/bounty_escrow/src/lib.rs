@@ -905,7 +905,18 @@ impl BountyEscrow {
         bounty::bump(env, bounty_ids)
     }
 
-    /// Direct, admin-only upgrade (no timelock). Prefer propose_upgrade/execute_upgrade.
+    /// Returns the pending upgrade proposal, or `None` if none is pending. Does not extend TTL.
+    pub fn pending_upgrade(env: Env) -> Option<PendingUpgrade> {
+        admin::pending_upgrade(env)
+    }
+
+    /// Returns the active upgrade timelock delay in seconds, using the same fallback as `propose_upgrade`.
+    pub fn upgrade_delay(env: Env) -> Result<u64, Error> {
+        admin::upgrade_delay(env)
+    }
+
+    /// Direct, admin-only upgrade (no timelock). Built only with the `direct-upgrade` feature.
+    #[cfg(feature = "direct-upgrade")]
     pub fn upgrade(env: Env, admin: Address, wasm_hash: BytesN<32>) -> Result<(), Error> {
         admin::upgrade(env, admin, wasm_hash)
     }
