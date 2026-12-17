@@ -66,6 +66,34 @@ fn undefer(env: &Env, token: &Address, net: i128) -> Result<(), Error> {
     Ok(())
 }
 
+/// Records a maintainer credit whose transfer failed (e.g. frozen or clawback token). Collected with `claim_maintainer`.
+fn defer_maintainer(
+    env: &Env,
+    bounty_id: u64,
+    maintainer: &Address,
+    token: &Address,
+    net: i128,
+) -> Result<(), Error> {
+    storage::set_split_claim(
+        env,
+        bounty_id,
+        maintainer,
+        &ClaimRecord {
+            winner: maintainer.clone(),
+            net,
+            claimed: false,
+        },
+    );
+    defer(env, token, net)?;
+    events::MaintainerDeferred {
+        id: bounty_id,
+        maintainer: maintainer.clone(),
+        amount: net,
+    }
+    .publish(env);
+    Ok(())
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum ReleaseRole {
     Maintainer,
@@ -452,6 +480,25 @@ impl BountyEscrow {
         bounty::claim(env, winner, bounty_id)
     }
 
+    /// Pays a deferred maintainer credit left by a refund or resolve whose maintainer transfer failed.
+    ///
+    /// # Caller
+    /// Requires authorization from `maintainer`.
+    ///
+    /// # Checks
+    /// - A deferred credit must exist for the maintainer on `bounty_id`.
+    /// - Credit must not already be claimed.
+    ///
+    /// # Errors
+    /// - `Error::BountyNotFound`: Bounty does not exist.
+    /// - `Error::NothingToClaim`: No deferred credit for this maintainer on this bounty.
+    /// - `Error::AlreadyClaimed`: Credit was already collected.
+    /// - `Error::Unauthorized`: Caller does not match the recorded recipient.
+    /// - `Error::Overflow`: Arithmetic overflow updating totals.
+    pub fn claim_maintainer(env: Env, maintainer: Address, bounty_id: u64) -> Result<(), Error> {
+        bounty::claim_maintainer(env, maintainer, bounty_id)
+    }
+
     /// Returns the deferred payout record for a bounty, or `None` if none was ever created.
     ///
     /// # Caller
@@ -712,6 +759,8 @@ impl BountyEscrow {
 
     /// Pauses new bounty funding and top-ups; releases, refunds, and dispute resolutions remain active.
     ///
+    /// Callable by the admin or the configured guardian (#266). Only the admin can unpause.
+    ///
     /// Idempotent: calling `pause` while already paused succeeds and emits `Paused`.
     ///
     /// # Caller
@@ -725,6 +774,18 @@ impl BountyEscrow {
     /// - `Error::Unauthorized`: Caller is not the admin.
     pub fn pause(env: Env, admin: Address) -> Result<(), Error> {
         admin::pause(env, admin)
+    }
+
+    /// Sets or clears the optional guardian (#266). The guardian may call `pause` only.
+    ///
+    /// # Caller
+    /// Requires authorization from `admin`.
+    ///
+    /// # Errors
+    /// - `Error::NotInitialized`: Contract has not been initialized.
+    /// - `Error::Unauthorized`: Caller is not the admin.
+    pub fn set_guardian(env: Env, admin: Address, guardian: Option<Address>) -> Result<(), Error> {
+        admin::set_guardian(env, admin, guardian)
     }
 
     /// Resumes normal funding and top-up operations after being paused.
@@ -1006,8 +1067,13 @@ fn settle(
         !winner_deferred,
     )?;
     storage::set_totals(env, &b.token, &t);
-    if maintainer_amount > 0 {
-        tok.transfer(&me, &b.maintainer, &maintainer_amount);
+    if maintainer_amount > 0
+        && !matches!(
+            tok.try_transfer(&me, &b.maintainer, &maintainer_amount),
+            Ok(Ok(()))
+        )
+    {
+        defer_maintainer(env, bounty_id, &b.maintainer, &b.token, maintainer_amount)?;
     }
     events::Resolved {
         id: bounty_id,
