@@ -242,21 +242,24 @@ pub(crate) fn propose_upgrade(
     wasm_hash: BytesN<32>,
 ) -> Result<(), Error> {
     let cfg = require_admin(&env, &admin)?;
+    let delay = storage::upgrade_delay(
+        &env,
+        cfg.max_duration_secs
+            .checked_add(cfg.grace_secs)
+            .ok_or(Error::Overflow)?,
+    );
     let eta = env
         .ledger()
         .timestamp()
-        .checked_add(storage::upgrade_delay(
-            &env,
-            cfg.max_duration_secs
-                .checked_add(cfg.grace_secs)
-                .ok_or(Error::Overflow)?,
-        ))
+        .checked_add(delay)
         .ok_or(Error::Overflow)?;
+    let expires_at = eta.checked_add(delay).ok_or(Error::Overflow)?;
     storage::set_pending_upgrade(
         &env,
         &PendingUpgrade {
             wasm_hash: wasm_hash.clone(),
             eta,
+            expires_at,
         },
     );
     events::UpgradeProposed { wasm_hash, eta }.publish(&env);
@@ -266,8 +269,12 @@ pub(crate) fn propose_upgrade(
 pub(crate) fn execute_upgrade(env: Env, admin: Address) -> Result<(), Error> {
     require_admin(&env, &admin)?;
     let pending = storage::pending_upgrade(&env).ok_or(Error::NoPendingUpgrade)?;
-    if env.ledger().timestamp() < pending.eta {
+    let now = env.ledger().timestamp();
+    if now < pending.eta {
         return Err(Error::UpgradeNotReady);
+    }
+    if now >= pending.expires_at {
+        return Err(Error::UpgradeExpired);
     }
     storage::clear_pending_upgrade(&env);
     env.deployer()

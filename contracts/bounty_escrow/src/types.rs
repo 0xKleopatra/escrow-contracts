@@ -114,6 +114,8 @@ pub struct RelayerUsage {
 pub struct PendingUpgrade {
     pub wasm_hash: BytesN<32>,
     pub eta: u64,
+    /// Execution window end (`eta + delay`). `execute_upgrade` fails with `UpgradeExpired` at or after this.
+    pub expires_at: u64,
 }
 
 #[contracttype]

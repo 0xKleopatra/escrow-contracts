@@ -109,6 +109,7 @@ Emitted when a maintainer calls `fund_bounty` to lock tokens against a GitHub is
 | `token` | `Address` | Contract address of the allowlisted token SAC |
 | `amount` | `i128` | Total amount locked in stroops (token smallest unit) |
 | `fee_bps` | `u32` | Snapshotted platform fee in basis points (1 bps = 0.01%) |
+| `grace_secs` | `u64` | Snapshotted grace period in seconds; the bounty becomes refundable at `deadline + grace_secs` (#274) |
 | `deadline` | `u64` | Unix timestamp deadline before which the bounty must be completed |
 | `relayer_allowed` | `bool` | Whether automated relayer release is permitted upon PR merge |
 
@@ -123,6 +124,7 @@ Emitted when a maintainer calls `fund_bounty` to lock tokens against a GitHub is
     "token": "CAS3J7GYCCXGRMV5AAEDPDC3O2GB3CDY2TXZZBQSD7G2OACJJIZ56625",
     "amount": "1000000000",
     "fee_bps": 300,
+    "grace_secs": 259200,
     "deadline": 1735689600,
     "relayer_allowed": true
   }
