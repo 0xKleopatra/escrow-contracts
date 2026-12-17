@@ -43,8 +43,8 @@ decides *whether a payment is allowed at all*, and that is the part you should a
 | | |
 |---|---|
 | **Deployed on testnet** | [`CCEKBPYC…ZF3J4RKN`](https://stellar.expert/explorer/testnet/contract/CCEKBPYCWKNTXIQLXJHVAF7RYGUZZ6MITA7VVJBOK5BHXUO44ELZ4F4V) |
-| **Size** | 40 KiB CI gate, 48 entry points |
-| **Tests** | 68, including a property test of the funds invariant |
+| **Size** | 32,783 bytes of Wasm (40 KiB CI gate), 52 entry points |
+| **Tests** | 63, including a property test of the funds invariant |
 | **Built with** | Rust 1.99.1 · `soroban-sdk` 29.0.1 · target `wasm32v1-none` |
 | **Audited** | ❌ **No.** See [Before mainnet](#before-mainnet). |
 | **License** | [Apache-2.0](LICENSE) |
@@ -152,7 +152,7 @@ Example: `FEE_BPS=500 GRACE_SECS=86400 ./scripts/deploy-testnet.sh`
 
 ### Reading
 
-`get_bounty(id)` · `active_bounty(repo_id, issue)` · `get_config()` · `get_totals(token)` · `get_token(token)` · `top_ups_used(bounty_id)` · `get_relayer_limit(token)` · `relayer_remaining(token)` — public, no auth. These views do not extend storage TTL. Relayer quota reads include the current usage, remaining amount, and reset timestamp; an expired window is reported as unused.
+`get_bounty(id)` · `get_bounty_status(id)` · `active_bounty(repo_id, issue)` · `get_config()` · `get_totals(token)` · `get_token(token)` · `token_balance(token)` — all public, no auth.
 
 ### Administration
 

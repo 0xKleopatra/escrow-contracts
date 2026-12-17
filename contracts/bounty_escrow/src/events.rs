@@ -1,4 +1,4 @@
-use soroban_sdk::{contractevent, Address, BytesN, Symbol, Vec};
+use soroban_sdk::{Address, BytesN, Symbol, Vec, contractevent};
 
 use crate::types::SplitPayout;
 

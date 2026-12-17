@@ -168,6 +168,11 @@ pub fn peek_bounty(env: &Env, id: u64) -> Option<Bounty> {
     read_bounty(env, id, false)
 }
 
+/// Reads only the mutable bounty state without extending its TTL.
+pub fn peek_bounty_state(env: &Env, id: u64) -> Option<BountyState> {
+    read_persistent(env, &DataKey::BountyState(id), false)
+}
+
 /// Extends both entries of a bounty using the normal TTL policy.
 pub fn bump_bounty(env: &Env, id: u64) {
     bump_persistent(env, &DataKey::BountyTerms(id));
@@ -238,6 +243,11 @@ pub fn clear_active(env: &Env, repo_id: u64, issue: u64) {
 pub fn get_totals(env: &Env, token: &Address) -> Totals {
     let key = DataKey::Totals(token.clone());
     read_persistent(env, &key, false).unwrap_or_default()
+}
+
+/// Reads deferred credits without extending their TTL.
+pub fn peek_claimable_total(env: &Env, token: &Address) -> i128 {
+    read_persistent(env, &DataKey::ClaimableTotal(token.clone()), false).unwrap_or(0)
 }
 
 pub fn set_totals(env: &Env, token: &Address, t: &Totals) {
