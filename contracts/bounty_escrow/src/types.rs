@@ -1,8 +1,8 @@
-use soroban_sdk::{contracttype, Address, BytesN};
+use soroban_sdk::{Address, BytesN, contracttype};
 
 use crate::{
-    math::{add, sub},
     Error,
+    math::{add, sub},
 };
 
 #[contracttype]
@@ -100,6 +100,14 @@ pub struct SplitPayout {
 pub struct RelayerLimit {
     pub window_secs: u64,
     pub cap: i128,
+}
+
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RelayerQuota {
+    pub used: i128,
+    pub remaining: i128,
+    pub resets_at: u64,
 }
 
 #[contracttype]
@@ -313,6 +321,16 @@ pub struct ResolveSettlement {
     pub winner_deferred: bool,
 }
 
+/// Storage keys for the bounty escrow contract.
+///
+/// # Important: Variants must only be appended
+///
+/// DataKey variants are encoded by position (discriminant). Inserting a variant
+/// in the middle of the enum would renumber every later variant and cause all
+/// existing contract data to be misinterpreted after an upgrade, leading to
+/// silent data corruption. New variants must always be appended to the end.
+/// The snapshot test `storage_key_encoding_snapshot` in `test/mod.rs` will
+/// fail if this rule is violated, preventing accidental data loss.
 #[contracttype]
 pub enum DataKey {
     Config,

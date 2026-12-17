@@ -1,7 +1,7 @@
 use soroban_sdk::{
     testutils::{
-        storage::{Instance as _, Persistent as _},
         Ledger,
+        storage::{Instance as _, Persistent as _},
     },
     vec,
 };
@@ -181,6 +181,28 @@ fn terminal_bounties_do_not_bump_on_read() {
 
     // Reading terminal bounty must NOT bump TTL (rent stays bounded)
     assert_eq!(ttl_after_read, ttl_before_read);
+}
+
+#[test]
+fn bounty_status_view_reads_state_without_bumping_ttl() {
+    let c = Ctx::new();
+    let contract_id = c.client.address.clone();
+    let id = c.fund(302);
+    let state_key = DataKey::BountyState(id);
+    let ttl_before = c.env.as_contract(&contract_id, || {
+        c.env.storage().persistent().get_ttl(&state_key)
+    });
+
+    assert_eq!(c.client.get_bounty_status(&id), (Status::Open, None));
+
+    let ttl_after = c.env.as_contract(&contract_id, || {
+        c.env.storage().persistent().get_ttl(&state_key)
+    });
+    assert_eq!(ttl_after, ttl_before);
+    assert_eq!(
+        c.client.try_get_bounty_status(&9_999).unwrap_err().unwrap(),
+        Error::BountyNotFound
+    );
 }
 
 /// #293: a mixed list of open, terminal, unknown and duplicate ids succeeds;

@@ -1,4 +1,4 @@
-use soroban_sdk::{testutils::Address as _, token::StellarAssetClient, Address};
+use soroban_sdk::{Address, testutils::Address as _, token::StellarAssetClient};
 
 use super::setup::*;
 use crate::{Error, Status};
@@ -262,10 +262,15 @@ fn totals_overflow_on_second_fund_moves_no_tokens() {
 #[test]
 fn top_up_limit_reached_on_eleventh_top_up() {
     let c = Ctx::new();
+    assert_eq!(c.client.top_ups_used(&999), 0);
     let id = c.fund(1);
-    for _ in 0..10 {
+    assert_eq!(c.client.top_ups_used(&id), 0);
+    c.client.top_up(&c.maintainer, &id, &UNIT);
+    assert_eq!(c.client.top_ups_used(&id), 1);
+    for _ in 1..10 {
         c.client.top_up(&c.maintainer, &id, &UNIT);
     }
+    assert_eq!(c.client.top_ups_used(&id), 10);
     let r = c.client.try_top_up(&c.maintainer, &id, &UNIT);
     assert_eq!(r.unwrap_err().unwrap(), Error::TopUpLimitReached);
 }

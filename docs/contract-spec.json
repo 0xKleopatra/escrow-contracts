@@ -1,0 +1,8 @@
+# Contract Specification Snapshot
+#
+# This file is generated from the compiled contract WASM and committed to track
+# interface changes. It is updated by running: bash scripts/abi-snapshot.sh
+#
+# Changes to this file indicate that one or more function signatures, types, or
+# type fields have changed, which may break bindings and backend decoders.
+# If changes are intentional and break backward compatibility, include a changelog entry.

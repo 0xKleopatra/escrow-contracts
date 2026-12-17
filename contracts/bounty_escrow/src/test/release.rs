@@ -1,4 +1,4 @@
-use soroban_sdk::{testutils::Address as _, token::StellarAssetClient, Address, Vec as SVec};
+use soroban_sdk::{Address, Vec as SVec, testutils::Address as _, token::StellarAssetClient};
 
 use super::setup::*;
 use crate::{Error, Status, WinnerShare};
@@ -384,12 +384,93 @@ fn deferred_claim_succeeds_once_and_rejects_second_claim() {
     let settlement = c.client.release(&c.maintainer, &id, &c.winner);
     assert!(settlement.deferred);
 
+    let record_before = c.client.get_claim(&id).unwrap();
+    let total_before = c.client.claimable_total(&c.token);
+    let balance_before = c.contract_bal(&c.token);
+    let stranger = Address::generate(&c.env);
+    assert_eq!(
+        c.client.try_claim(&stranger, &id).unwrap_err().unwrap(),
+        Error::Unauthorized
+    );
+    assert_eq!(c.client.get_claim(&id), Some(record_before.clone()));
+    assert_eq!(c.client.claimable_total(&c.token), total_before);
+    assert_eq!(c.contract_bal(&c.token), balance_before);
+
     StellarAssetClient::new(&c.env, &c.token).set_authorized(&c.winner, &true);
     c.client.claim(&c.winner, &id);
     assert_eq!(c.bal(&c.token, &c.winner), 97 * UNIT);
+    assert_eq!(c.client.claimable_total(&c.token), 0);
 
     let r = c.client.try_claim(&c.winner, &id);
     assert_eq!(r.unwrap_err().unwrap(), Error::AlreadyClaimed);
+}
+
+#[test]
+fn deferred_claimable_total_accumulates_and_claims_out_of_order() {
+    let c = Ctx::new();
+    let first = c.fund(1);
+    let second = c.fund(2);
+    StellarAssetClient::new(&c.env, &c.token).set_authorized(&c.winner, &false);
+
+    assert!(c.client.release(&c.maintainer, &first, &c.winner).deferred);
+    assert_eq!(c.client.claimable_total(&c.token), 97 * UNIT);
+    assert!(c.client.release(&c.maintainer, &second, &c.winner).deferred);
+    assert_eq!(c.client.claimable_total(&c.token), 194 * UNIT);
+
+    StellarAssetClient::new(&c.env, &c.token).set_authorized(&c.winner, &true);
+    c.client.claim(&c.winner, &second);
+    assert_eq!(c.client.claimable_total(&c.token), 97 * UNIT);
+    c.client.claim(&c.winner, &first);
+    assert_eq!(c.client.claimable_total(&c.token), 0);
+    assert_eq!(c.bal(&c.token, &c.winner), 194 * UNIT);
+    assert_eq!(c.contract_bal(&c.token), 6 * UNIT);
+    c.assert_invariant(&c.token);
+}
+
+#[test]
+fn deferred_claim_works_while_paused() {
+    let c = Ctx::new();
+    let id = c.fund(1);
+    StellarAssetClient::new(&c.env, &c.token).set_authorized(&c.winner, &false);
+    c.client.release(&c.maintainer, &id, &c.winner);
+    StellarAssetClient::new(&c.env, &c.token).set_authorized(&c.winner, &true);
+
+    c.client.pause(&c.admin);
+    c.client.claim(&c.winner, &id);
+
+    assert_eq!(c.bal(&c.token, &c.winner), 97 * UNIT);
+    assert_eq!(c.client.claimable_total(&c.token), 0);
+}
+
+#[test]
+fn deferred_claim_works_after_token_is_removed() {
+    let c = Ctx::new();
+    let id = c.fund(1);
+    StellarAssetClient::new(&c.env, &c.token).set_authorized(&c.winner, &false);
+    c.client.release(&c.maintainer, &id, &c.winner);
+    StellarAssetClient::new(&c.env, &c.token).set_authorized(&c.winner, &true);
+
+    c.client.remove_token(&c.admin, &c.token);
+    c.client.claim(&c.winner, &id);
+
+    assert_eq!(c.bal(&c.token, &c.winner), 97 * UNIT);
+    assert_eq!(c.client.claimable_total(&c.token), 0);
+    assert_eq!(c.contract_bal(&c.token), 3 * UNIT);
+    c.assert_invariant(&c.token);
+}
+
+#[test]
+fn deferred_claim_requires_winner_auth_without_mocked_auth() {
+    let c = Ctx::new();
+    let id = c.fund(1);
+    StellarAssetClient::new(&c.env, &c.token).set_authorized(&c.winner, &false);
+    c.client.release(&c.maintainer, &id, &c.winner);
+    StellarAssetClient::new(&c.env, &c.token).set_authorized(&c.winner, &true);
+
+    c.env.set_auths(&[]);
+    assert!(c.client.try_claim(&c.winner, &id).is_err());
+    assert_eq!(c.client.claimable_total(&c.token), 97 * UNIT);
+    assert_eq!(c.bal(&c.token, &c.winner), 0);
 }
 
 // ── Relayer limit coverage (#298, #299, #300, #301) ─────────────────────────
@@ -431,7 +512,11 @@ fn set_relayer_limit_rejects_zero_window_and_zero_cap() {
 #[test]
 fn set_relayer_limit_is_admin_only() {
     let c = Ctx::new();
-    for caller in [c.maintainer.clone(), c.relayer.clone(), Address::generate(&c.env)] {
+    for caller in [
+        c.maintainer.clone(),
+        c.relayer.clone(),
+        Address::generate(&c.env),
+    ] {
         assert_eq!(
             c.client
                 .try_set_relayer_limit(&caller, &c.token, &DAY, &(100 * UNIT))
@@ -475,6 +560,53 @@ fn relayer_usage_is_isolated_per_token() {
             .unwrap_err()
             .unwrap(),
         Error::RelayerLimitExceeded
+    );
+}
+
+#[test]
+fn relayer_quota_views_report_usage_and_expired_windows() {
+    let c = Ctx::new();
+    assert_eq!(c.client.get_relayer_limit(&c.token), None);
+    assert_eq!(c.client.relayer_remaining(&c.token), None);
+
+    let cap = 200 * UNIT;
+    c.client
+        .set_relayer_limit(&c.admin, &c.token, &DAY, &cap);
+    assert_eq!(
+        c.client.get_relayer_limit(&c.token),
+        Some(crate::RelayerLimit {
+            window_secs: DAY,
+            cap,
+        })
+    );
+    assert_eq!(
+        c.client.relayer_remaining(&c.token),
+        Some(crate::RelayerQuota {
+            used: 0,
+            remaining: cap,
+            resets_at: c.now() + DAY,
+        })
+    );
+
+    let id = c.fund(1);
+    c.client.release(&c.relayer, &id, &c.winner);
+    assert_eq!(
+        c.client.relayer_remaining(&c.token),
+        Some(crate::RelayerQuota {
+            used: 100 * UNIT,
+            remaining: 100 * UNIT,
+            resets_at: c.now() + DAY,
+        })
+    );
+
+    c.set_time(c.now() + DAY);
+    assert_eq!(
+        c.client.relayer_remaining(&c.token),
+        Some(crate::RelayerQuota {
+            used: 0,
+            remaining: cap,
+            resets_at: c.now() + DAY,
+        })
     );
 }
 
