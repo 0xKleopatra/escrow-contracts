@@ -11,7 +11,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased]
 
+### Changed
+- **`set_relayer_limit` error (#261):** A zero `window_secs` or non-positive `cap` now returns `InvalidLimits` (31) instead of `InvalidDeadline` (8).
+- **`set_dispute_timeout` error (#261):** A zero timeout now returns the new `InvalidTimeout` (36) instead of `InvalidDeadline` (8).
+- **`bump` error (#260):** A list longer than `MAX_BUMP_LIMIT` now returns the new `BatchTooLarge` (37) instead of `AmountTooLarge` (7).
+- **Release winners (#251):** `release` and `release_split` reject the arbiter and the treasury as a winner with `ConflictOfInterest` (23), matching `resolve`. *Behaviour change:* a release previously paid these addresses.
+
+### Fixed
+- **Relayer limit wording (#257):** The relayer cap is a fixed window, not a rolling one. Docs and rustdoc now say so. A relayer can release up to twice the cap across a window boundary.
+
 ### Added
+- **`InvalidTimeout` (36)** and **`BatchTooLarge` (37)** error variants (#261, #260).
 - **`remove_relayer_limit(admin, token)`**: Deletes a token's relayer rate limit and its usage window. Returns the new error `RelayerLimitNotSet` (35) when the token has no limit (#258).
 - **Dispute, top-up, and relayer quota views (#277, #279, #280):** Added non-bumping views for dispute expiry, top-up count, configured relayer limits, and remaining relayer quota.
 - **Multi-token fee withdrawal coverage (#289):** Added a regression test asserting fee balances and withdrawal events are isolated by token.
