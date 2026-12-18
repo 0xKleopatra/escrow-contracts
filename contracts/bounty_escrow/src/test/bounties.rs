@@ -56,3 +56,55 @@ fn paginated_get_bounties_skips_missing_ids() {
     assert_eq!(list.get(0).unwrap().id, id1);
     assert_eq!(list.get(1).unwrap().id, id2);
 }
+
+#[test]
+fn get_bounties_accepts_a_limit_above_the_cap() {
+    let c = Ctx::new();
+    for issue in 1..=3 {
+        c.fund(issue);
+    }
+
+    for limit in [MAX_BOUNTIES_LIMIT + 1, u32::MAX] {
+        let list = c.client.get_bounties(&1, &limit);
+        assert_eq!(list.len(), 3);
+        for (bounty, id) in list.iter().zip(1u64..) {
+            assert_eq!(bounty.id, id);
+        }
+    }
+}
+
+#[test]
+fn get_bounties_returns_at_most_256_entries() {
+    let c = Ctx::new();
+    // Reading a full page exceeds the per-transaction limits the test host enforces.
+    c.env.cost_estimate().disable_resource_limits();
+    c.env.cost_estimate().budget().reset_unlimited();
+    let last = u64::from(MAX_BOUNTIES_LIMIT) + 1;
+    for issue in 1..=last {
+        c.fund_with(issue, UNIT, false);
+    }
+
+    let list = c.client.get_bounties(&1, &(MAX_BOUNTIES_LIMIT + 1));
+    assert_eq!(list.len(), 256);
+    assert_eq!(list.last().unwrap().id, last - 1);
+}
+
+#[test]
+fn get_bounties_start_past_the_last_id_is_empty() {
+    let c = Ctx::new();
+    c.fund(1);
+    let last = c.fund(2);
+
+    assert_eq!(c.client.get_bounties(&last, &10).len(), 1);
+    for start in [last + 1, last + 1_000, u64::MAX] {
+        assert!(c.client.get_bounties(&start, &10).is_empty());
+    }
+}
+
+#[test]
+fn get_bounties_with_zero_limit_is_empty() {
+    let c = Ctx::new();
+    c.fund(1);
+    c.fund(2);
+    assert!(c.client.get_bounties(&1, &0).is_empty());
+}

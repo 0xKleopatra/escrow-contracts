@@ -532,3 +532,36 @@ fn set_dispute_timeout_moves_expiry_of_open_disputes() {
     c.client.expire_dispute(&c.maintainer, &lengthened);
     assert_eq!(c.client.get_bounty(&lengthened).status, Status::Open);
 }
+
+// ── expire_dispute boundary (#290) ───────────────────────────────────────────
+
+/// Opens a dispute and checks that `expire_dispute` fails one second before
+/// `opened_at + timeout` and succeeds at exactly that second.
+fn assert_expiry_boundary(c: &Ctx, timeout: u64) {
+    let opened_at = c.now();
+    let id = disputed(c);
+
+    c.set_time(opened_at + timeout - 1);
+    let early = c.client.try_expire_dispute(&c.maintainer, &id);
+    assert_eq!(early.unwrap_err().unwrap(), Error::DisputeNotExpired);
+    assert_eq!(c.client.get_bounty(&id).status, Status::Disputed);
+
+    c.set_time(opened_at + timeout);
+    c.client.expire_dispute(&c.maintainer, &id);
+    assert_eq!(c.client.get_bounty(&id).status, Status::Open);
+}
+
+#[test]
+fn expire_dispute_boundary_with_default_timeout() {
+    let c = Ctx::new();
+    assert_expiry_boundary(&c, c.client.get_dispute_timeout());
+}
+
+#[test]
+fn expire_dispute_boundary_with_custom_timeout() {
+    let c = Ctx::new();
+    let custom = 5 * DAY + 7;
+    assert_ne!(custom, c.client.get_dispute_timeout());
+    c.client.set_dispute_timeout(&c.admin, &custom);
+    assert_expiry_boundary(&c, custom);
+}

@@ -323,6 +323,75 @@ fn top_up_then_resolve_half_splits_total() {
     c.assert_invariant(&c.token);
 }
 
+// ── top_up against current token settings (#297) ─────────────────────────────
+
+/// Releases the 100-unit bounty `id` and checks the payout: 3% fee, 97 net.
+fn assert_releases_original_amount(c: &Ctx, id: u64) {
+    assert_eq!(c.client.get_bounty(&id).amount, 100 * UNIT);
+    c.client.release(&c.maintainer, &id, &c.winner);
+    assert_eq!(c.client.get_bounty(&id).status, Status::Released);
+    assert_eq!(c.bal(&c.token, &c.winner), 97 * UNIT);
+    c.assert_invariant(&c.token);
+}
+
+#[test]
+fn top_up_above_lowered_token_max_rejected_and_release_works() {
+    let c = Ctx::new();
+    let id = c.fund(1);
+    // The new maximum is below what the bounty already holds.
+    c.client
+        .set_token(&c.admin, &c.token, &UNIT, &(50 * UNIT), &None);
+    let r = c.client.try_top_up(&c.maintainer, &id, &1);
+    assert_eq!(r.unwrap_err().unwrap(), Error::AmountTooLarge);
+    assert_releases_original_amount(&c, id);
+}
+
+#[test]
+fn top_up_with_removed_token_rejected_and_release_works() {
+    let c = Ctx::new();
+    let id = c.fund(1);
+    c.client.remove_token(&c.admin, &c.token);
+    let r = c.client.try_top_up(&c.maintainer, &id, &UNIT);
+    assert_eq!(r.unwrap_err().unwrap(), Error::TokenNotAllowed);
+    assert_releases_original_amount(&c, id);
+}
+
+// ── extend_deadline upper bound (#294) ───────────────────────────────────────
+
+#[test]
+fn extend_deadline_upper_bound_is_inclusive() {
+    let c = Ctx::new();
+    let id = c.fund(1);
+    // Move off the funding time so the bound is measured from the current time.
+    c.set_time(c.now() + DAY);
+    let original = c.client.get_bounty(&id).deadline;
+    let latest = c.now() + 90 * DAY;
+
+    let r = c
+        .client
+        .try_extend_deadline(&c.maintainer, &id, &(latest + 1));
+    assert_eq!(r.unwrap_err().unwrap(), Error::InvalidDeadline);
+    assert_eq!(c.client.get_bounty(&id).deadline, original);
+
+    c.client.extend_deadline(&c.maintainer, &id, &latest);
+    assert_eq!(c.client.get_bounty(&id).deadline, latest);
+}
+
+#[test]
+fn extend_deadline_to_current_deadline_rejected() {
+    let c = Ctx::new();
+    let id = c.fund(1);
+    let deadline = c.client.get_bounty(&id).deadline;
+
+    let r = c.client.try_extend_deadline(&c.maintainer, &id, &deadline);
+    assert_eq!(r.unwrap_err().unwrap(), Error::InvalidDeadline);
+
+    // One second later is accepted, so equality is the exact lower edge.
+    c.client
+        .extend_deadline(&c.maintainer, &id, &(deadline + 1));
+    assert_eq!(c.client.get_bounty(&id).deadline, deadline + 1);
+}
+
 // ── Deadline window property test (#106) ─────────────────────────────────────
 
 mod deadline_window {
