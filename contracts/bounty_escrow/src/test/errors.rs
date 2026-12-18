@@ -38,6 +38,7 @@ fn error_codes_are_pinned() {
     assert_eq!(Error::InvalidKey as u32, 29);
     assert_eq!(Error::ContractAddressRejected as u32, 30);
     assert_eq!(Error::InvalidLimits as u32, 31);
+    assert_eq!(Error::NoFeesToWithdraw as u32, 36);
 }
 
 enum ErrorReachability {
@@ -210,6 +211,11 @@ const fn reachability(err: Error) -> ErrorReachability {
             test_fn: "set_token_validates",
             variant: "InvalidLimits",
         },
+        Error::NoFeesToWithdraw => ErrorReachability::Tested {
+            file: "admin.rs",
+            test_fn: "withdraw_fees_auth_and_sweep",
+            variant: "NoFeesToWithdraw",
+        },
     }
 }
 
@@ -245,6 +251,7 @@ const ALL_ERRORS: &[Error] = &[
     Error::InvalidKey,
     Error::ContractAddressRejected,
     Error::InvalidLimits,
+    Error::NoFeesToWithdraw,
 ];
 
 #[test]
