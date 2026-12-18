@@ -168,11 +168,11 @@ pub enum Error {
     /// Recovery: Block recipient selection in dispute resolution form; remind arbiter that self or treasury awards are forbidden.
     ConflictOfInterest = 23,
 
-    /// Relayer release volume has exceeded the configured rolling rate-limit quota for the token.
+    /// Relayer release volume has exceeded the configured fixed-window rate-limit quota for the token.
     ///
     /// Code: 24
     /// Entry points: `release`, `release_split`
-    /// Recovery: Display relayer rate limit warning; advise waiting for the rolling window to reset or ask maintainer to release manually.
+    /// Recovery: Display relayer rate limit warning; advise waiting for the fixed window to reset or ask maintainer to release manually.
     RelayerLimitExceeded = 24,
 
     /// Winners list for split release is empty, exceeds 5 recipients, or contains duplicate addresses.
