@@ -139,7 +139,7 @@ fn check_winner(
     Ok(())
 }
 
-/// Charges `amount` against the relayer's rolling cap for `token`.
+/// Charges `amount` against the relayer's fixed-window cap for `token`.
 ///
 /// Windows are fixed, not sliding: a new window starts (anchored at `now`)
 /// only once `now >= window_start + window_secs`. Usage defaults to
@@ -148,6 +148,10 @@ fn check_winner(
 /// is shorter than a full window. This only ever makes the cap reset sooner,
 /// never lets more than `cap` through within one window, and is covered by
 /// `relayer_limit_window_anchored_at_zero_when_ledger_time_is_small` (#299).
+///
+/// The cap bounds each window, not any `window_secs` span. A relayer can spend `cap` in the last
+/// moments of one window and `cap` again at the first moment of the next, so up to `2 * cap` can
+/// leave within a short interval around a boundary (#257).
 fn charge_relayer(env: &Env, token: &Address, amount: i128) -> Result<(), Error> {
     let Some(limit) = storage::get_relayer_limit(env, token) else {
         return Ok(());
@@ -220,7 +224,7 @@ impl BountyEscrow {
     ///
     /// # Checks
     /// - Bounty status must be `Status::Open`.
-    /// - If called by relayer: bounty must have `relayer_allowed == true` and transfer must not exceed rolling relayer rate cap.
+    /// - If called by relayer: bounty must have `relayer_allowed == true` and transfer must not exceed the fixed-window relayer rate cap.
     /// - `winner` cannot be the maintainer or the contract address (`SelfPayout`), nor the arbiter or treasury (`ConflictOfInterest`).
     /// - If the token transfer to `winner` fails (e.g. no trustline), payout is deferred to `claim` instead of reverting.
     ///
@@ -230,7 +234,7 @@ impl BountyEscrow {
     /// - `Error::InvalidStatus`: Bounty status is not `Status::Open`.
     /// - `Error::Unauthorized`: Caller is not maintainer or authorized relayer.
     /// - `Error::RelayerNotAllowed`: Called by relayer, but maintainer opted out of relayer release.
-    /// - `Error::RelayerLimitExceeded`: Relayer release amount exceeds rolling per-token quota.
+    /// - `Error::RelayerLimitExceeded`: Relayer release amount exceeds the fixed-window per-token quota.
     /// - `Error::SelfPayout`: Winner is the maintainer or the contract itself.
     /// - `Error::ConflictOfInterest`: Winner is the arbiter or the treasury.
     /// - `Error::Overflow`: Arithmetic overflow calculating fee, net, or balance totals.
@@ -254,7 +258,7 @@ impl BountyEscrow {
     /// - `winners` must contain between 1 and 5 unique winner addresses.
     /// - No winner address may be the maintainer or the contract address (`SelfPayout`), nor the arbiter or treasury (`ConflictOfInterest`).
     /// - Winner shares must sum to exactly 10,000 bps (100%).
-    /// - If called by relayer: checks relayer authorization and rolling rate cap.
+    /// - If called by relayer: checks relayer authorization and the fixed-window rate cap.
     /// - Integer rounding dust from division is allocated to the first winner.
     ///
     /// # Errors
@@ -264,7 +268,7 @@ impl BountyEscrow {
     /// - `Error::InvalidWinners`: `winners` list is empty, exceeds 5 entries, or has duplicates.
     /// - `Error::Unauthorized`: Caller is neither the maintainer nor authorized relayer.
     /// - `Error::RelayerNotAllowed`: Called by relayer on a bounty without relayer permissions.
-    /// - `Error::RelayerLimitExceeded`: Relayer release volume exceeds rolling cap.
+    /// - `Error::RelayerLimitExceeded`: Relayer release volume exceeds the fixed-window cap.
     /// - `Error::SelfPayout`: Any winner is the maintainer or the contract address.
     /// - `Error::ConflictOfInterest`: Any winner is the arbiter or the treasury.
     /// - `Error::InvalidSplit`: Total basis points do not equal 10,000.
@@ -888,7 +892,7 @@ impl BountyEscrow {
         bounty::get_dispute(env, bounty_id)
     }
 
-    /// Configures a rolling rate-limit window and maximum release cap for automated relayer payouts of a token.
+    /// Configures a fixed-window rate limit and maximum release cap for automated relayer payouts of a token.
     ///
     /// # Caller
     /// Requires authorization from `admin`.
@@ -912,7 +916,7 @@ impl BountyEscrow {
         admin::set_relayer_limit(env, admin, token, window_secs, cap)
     }
 
-    /// Removes the rolling relayer limit for a token and clears its usage window.
+    /// Removes the fixed-window relayer limit for a token and clears its usage window.
     ///
     /// # Caller
     /// Requires authorization from `admin`.
@@ -929,7 +933,7 @@ impl BountyEscrow {
         admin::remove_relayer_limit(env, admin, token)
     }
 
-    /// Returns the configured rolling-window limit for a token, if one is set.
+    /// Returns the configured fixed-window limit for a token, if one is set.
     ///
     /// # Caller
     /// Read-only query; requires no authentication and does not extend storage TTL.
