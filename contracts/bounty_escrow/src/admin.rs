@@ -345,7 +345,7 @@ pub(crate) fn withdraw_fees(env: Env, caller: Address, token: Address) -> Result
     let mut t = storage::get_totals(&env, &token);
     let amount = t.record_fee_withdrawal();
     if amount <= 0 {
-        return Err(Error::AmountTooSmall);
+        return Err(Error::NoFeesToWithdraw);
     }
     storage::set_totals(&env, &token, &t);
 

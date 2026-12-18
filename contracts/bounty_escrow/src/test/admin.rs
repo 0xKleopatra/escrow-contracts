@@ -781,8 +781,9 @@ fn withdraw_fees_auth_and_sweep() {
             .try_withdraw_fees(&c.treasury, &c.token)
             .unwrap_err()
             .unwrap(),
-        Error::AmountTooSmall
+        Error::NoFeesToWithdraw
     );
+    assert_eq!(c.client.get_totals(&c.token).accrued_fees, 0);
 
     // Fund and release another to test treasury withdrawal
     let id2 = c.fund(2);
