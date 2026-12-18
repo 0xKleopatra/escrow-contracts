@@ -710,7 +710,7 @@ pub(crate) fn quote_fee(_env: Env, amount: i128, fee_bps: u32) -> Result<(i128, 
 pub(crate) fn bump(env: Env, bounty_ids: Vec<u64>) -> Result<(), Error> {
     storage::get_config(&env)?;
     if bounty_ids.len() > MAX_BUMP_LIMIT {
-        return Err(Error::AmountTooLarge);
+        return Err(Error::BatchTooLarge);
     }
     for id in bounty_ids.iter() {
         if let Some(b) = storage::peek_bounty(&env, id) {
