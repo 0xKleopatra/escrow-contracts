@@ -38,6 +38,8 @@ fn error_codes_are_pinned() {
     assert_eq!(Error::InvalidKey as u32, 29);
     assert_eq!(Error::ContractAddressRejected as u32, 30);
     assert_eq!(Error::InvalidLimits as u32, 31);
+    assert_eq!(Error::InvalidTimeout as u32, 36);
+    assert_eq!(Error::BatchTooLarge as u32, 37);
 }
 
 enum ErrorReachability {
@@ -209,6 +211,16 @@ const fn reachability(err: Error) -> ErrorReachability {
             file: "admin.rs",
             test_fn: "set_token_validates",
             variant: "InvalidLimits",
+        },
+        Error::InvalidTimeout => ErrorReachability::Tested {
+            file: "dispute.rs",
+            test_fn: "set_dispute_timeout_rejects_zero",
+            variant: "InvalidTimeout",
+        },
+        Error::BatchTooLarge => ErrorReachability::Tested {
+            file: "ttl.rs",
+            test_fn: "keeper_bump_rejects_oversized_list",
+            variant: "BatchTooLarge",
         },
     }
 }
