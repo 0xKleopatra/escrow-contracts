@@ -40,7 +40,7 @@ sequenceDiagram
         M->>E: release(caller = M, id, winner)
     else Relayer calls release, only if the bounty set relayer_allowed
         R->>E: release(caller = R, id, winner)
-        Note over E: caller must equal config relayer<br/>charge_relayer(token, amount) against the rolling per-token cap
+        Note over E: caller must equal config relayer<br/>charge_relayer(token, amount) against the fixed-window per-token cap
     end
     Note over E: caller signs, status must be Open<br/>winner is neither the maintainer nor the contract<br/>fee = floor(amount × fee_bps ÷ 10_000), net = amount − fee<br/>state = Released
     E->>T: try_transfer(from = Escrow, to = Winner, net)
@@ -173,7 +173,7 @@ must authorise the exact handoff.
 | `set_admin(admin, new_admin)` | admin and new_admin | two-party auth |
 | `pause`, `unpause` | admin | blocks `fund_bounty` only |
 | `set_dispute_timeout(admin, secs)`, `get_dispute_timeout()` | admin / none | configure and inspect dispute expiry timeout window |
-| `set_relayer_limit(admin, token, window_secs, cap)` | admin | configure per-token rolling rate limits on relayer releases |
+| `set_relayer_limit(admin, token, window_secs, cap)` | admin | configure per-token fixed-window rate limits on relayer releases |
 | `remove_relayer_limit(admin, token)` | admin | delete a token's relayer limit and its usage window; returns `RelayerLimitNotSet` if the token has no limit. Emits `config` with field `rlimit`. |
 | `get_relayer_limit(token) -> Option<RelayerLimit>` | none | read-only, non-bumping configured per-token window and cap |
 | `relayer_remaining(token) -> Option<RelayerQuota>` | none | read-only, non-bumping current usage, remaining cap, and reset timestamp; expired windows report zero usage (#277) |
@@ -217,7 +217,7 @@ AlreadyInitialized=1 NotInitialized=2 Unauthorized=3 Paused=4 TokenNotAllowed=5 
 | 21 | `NothingToClaim` | No deferred claim record exists for this bounty ID. | `claim` | Display notice that no deferred payout exists; prompt user to inspect transaction history for direct payout. |
 | 22 | `AlreadyClaimed` | The deferred payout has already been claimed by the winner. | `claim` | Show "Already Claimed" status badge with link to the claiming transaction. |
 | 23 | `ConflictOfInterest` | Arbiter or platform treasury named as a winner, in dispute resolution (`resolve`, `resolve_with_evidence`) or in a release (`release`, `release_split`). | `resolve`, `resolve_with_evidence`, `release`, `release_split` | Block recipient selection in dispute resolution form; remind arbiter that self or treasury awards are forbidden. |
-| 24 | `RelayerLimitExceeded` | Relayer release volume has exceeded the configured rolling rate-limit quota for the token. | `release`, `release_split` | Display relayer rate limit warning; advise waiting for rolling window to reset or ask maintainer to release manually. |
+| 24 | `RelayerLimitExceeded` | Relayer release volume has exceeded the configured fixed-window rate-limit quota for the token. | `release`, `release_split` | Display relayer rate limit warning; advise waiting for the fixed window to reset or ask maintainer to release manually. |
 | 25 | `InvalidWinners` | Winners list for split release is empty, exceeds 5 recipients, or contains duplicate addresses. | `release_split` | Validate split list UI; prompt user to provide between 1 and 5 unique recipient addresses. |
 | 26 | `UpgradeNotReady` | Attempted to execute an upgrade before the mandatory timelock delay has elapsed. | `execute_upgrade` | Display a timelock countdown showing when the pending contract upgrade becomes executable. |
 | 27 | `NoPendingUpgrade` | Attempted to execute or cancel an upgrade when no upgrade proposal exists. | `execute_upgrade`, `cancel_upgrade` | Inform admin that there is no active upgrade proposal in the queue. |
@@ -288,7 +288,7 @@ Ledgers are ~5 s (17,280/day). Persistent entries and the instance are extended 
 
 ## Trust model
 - **Admin** can change config and propose code upgrades, but execution waits at least the longest refund window. The timelock creates an exit window; it does not make a malicious upgrade safe. Must be a multisig before mainnet.
-- **Relayer** can release only bounties whose maintainer opted in, and only to a non-maintainer address. An optional rolling per-token cap bounds aggregate exposure; `RelayerLimitExceeded` means retry after the window or ask the maintainer to release.
+- **Relayer** can release only bounties whose maintainer opted in, and only to a non-maintainer address. An optional fixed-window per-token cap bounds aggregate exposure; `RelayerLimitExceeded` means retry after the window or ask the maintainer to release.
 - **Arbiter** can open a dispute on any Open bounty and split it between a winner and the maintainer.
 - **Maintainer** can open a dispute on their own bounty, but only once per bounty. An unresolved dispute expires to `Open` after `dispute_timeout`, so a missing arbiter cannot freeze funds. The timeout expiry does not decide who is right: it returns the bounty to the normal rules (refund after `deadline + grace`).
 - **Maintainer** can extend the deadline (never shorten it) and top up the amount while the bounty is open, up to the per-token `max_amount` and 10 top-ups.
