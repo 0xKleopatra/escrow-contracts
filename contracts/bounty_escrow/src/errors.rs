@@ -59,7 +59,7 @@ pub enum Error {
     /// Deadline timestamp is out of range: outside the min/max duration window, earlier than current deadline, or invalid duration configuration.
     ///
     /// Code: 8
-    /// Entry points: `init`, `fund_bounty`, `extend_deadline`, `set_durations`, `set_dispute_timeout`, `set_relayer_limit`
+    /// Entry points: `init`, `fund_bounty`, `extend_deadline`, `set_durations`
     /// Recovery: Highlight the date picker with permitted bounds (between `min_duration` and `max_duration` from current time; future-only for extensions).
     InvalidDeadline = 8,
 
@@ -219,10 +219,10 @@ pub enum Error {
     /// Note: Currently unreachable in contract code; retained for ABI stability (see `test::errors::every_error_variant_is_mapped_to_a_test`).
     ContractAddressRejected = 30,
 
-    /// Configured token limits are invalid (`min <= 0` or `max < min`).
+    /// Configured token limits are invalid (`min <= 0` or `max < min`), or a relayer limit has a zero window or a non-positive cap.
     ///
     /// Code: 31
-    /// Entry points: `set_token`
+    /// Entry points: `set_token`, `set_relayer_limit`
     /// Recovery: Validate token configuration form; ensure minimum deposit is positive and maximum deposit is greater than or equal to minimum.
     InvalidLimits = 31,
 
@@ -253,4 +253,11 @@ pub enum Error {
     /// Entry points: `remove_relayer_limit`
     /// Recovery: Show that no relayer cap is active for this token; no change is needed.
     RelayerLimitNotSet = 35,
+
+    /// The dispute timeout is zero. A timeout must be a positive number of seconds.
+    ///
+    /// Code: 36
+    /// Entry points: `set_dispute_timeout`
+    /// Recovery: Reject a zero timeout in the admin form and ask for a positive duration in seconds.
+    InvalidTimeout = 36,
 }
