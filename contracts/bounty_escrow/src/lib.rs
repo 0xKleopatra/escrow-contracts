@@ -831,7 +831,7 @@ impl BountyEscrow {
     /// # Errors
     /// - `Error::NotInitialized`: Contract has not been initialized.
     /// - `Error::Unauthorized`: Caller is not the admin.
-    /// - `Error::InvalidDeadline`: `secs == 0`.
+    /// - `Error::InvalidTimeout`: `secs == 0`.
     pub fn set_dispute_timeout(env: Env, admin: Address, secs: u64) -> Result<(), Error> {
         admin::set_dispute_timeout(env, admin, secs)
     }
@@ -881,7 +881,7 @@ impl BountyEscrow {
     /// # Errors
     /// - `Error::NotInitialized`: Contract has not been initialized.
     /// - `Error::Unauthorized`: Caller is not the admin.
-    /// - `Error::InvalidDeadline`: `window_secs == 0` or `cap <= 0`.
+    /// - `Error::InvalidLimits`: `window_secs == 0` or `cap <= 0`.
     pub fn set_relayer_limit(
         env: Env,
         admin: Address,
