@@ -260,4 +260,11 @@ pub enum Error {
     /// Entry points: `set_dispute_timeout`
     /// Recovery: Reject a zero timeout in the admin form and ask for a positive duration in seconds.
     InvalidTimeout = 36,
+
+    /// The `bump` call passed more bounty ids than `MAX_BUMP_LIMIT`.
+    ///
+    /// Code: 37
+    /// Entry points: `bump`
+    /// Recovery: Split the id list into batches of at most 50 and call `bump` once per batch.
+    BatchTooLarge = 37,
 }
