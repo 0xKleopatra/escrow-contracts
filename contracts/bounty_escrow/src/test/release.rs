@@ -658,6 +658,45 @@ fn relayer_limit_window_anchored_at_zero_when_ledger_time_is_small() {
 }
 
 #[test]
+fn release_rejects_arbiter_and_treasury_as_winner() {
+    let c = Ctx::new();
+    let id = c.fund(1);
+    assert_eq!(
+        c.client
+            .try_release(&c.maintainer, &id, &c.arbiter)
+            .unwrap_err()
+            .unwrap(),
+        Error::ConflictOfInterest
+    );
+    assert_eq!(
+        c.client
+            .try_release(&c.maintainer, &id, &c.treasury)
+            .unwrap_err()
+            .unwrap(),
+        Error::ConflictOfInterest
+    );
+    // The rejected attempts left the bounty open, so the maintainer can still release it.
+    c.client.release(&c.maintainer, &id, &c.winner);
+}
+
+#[test]
+fn release_split_rejects_arbiter_and_treasury_as_winner() {
+    let c = Ctx::new();
+    let id = c.fund(1);
+    for blocked in [c.arbiter.clone(), c.treasury.clone()] {
+        let shares = split(&c, &[(blocked, 5_000), (c.winner.clone(), 5_000)]);
+        assert_eq!(
+            c.client
+                .try_release_split(&c.maintainer, &id, &shares)
+                .unwrap_err()
+                .unwrap(),
+            Error::ConflictOfInterest
+        );
+    }
+    c.client.release(&c.maintainer, &id, &c.winner);
+}
+
+#[test]
 fn release_split_is_charged_against_relayer_limit() {
     let c = Ctx::new();
     let second = Address::generate(&c.env);
