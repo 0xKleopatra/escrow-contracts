@@ -1054,6 +1054,8 @@ impl BountyEscrow {
     }
 
     /// Permissionless keeper bump that extends TTLs of non-terminal bounties and their active locks/totals.
+    ///
+    /// Returns `Error::BatchTooLarge` when `bounty_ids` holds more than `MAX_BUMP_LIMIT` entries.
     pub fn bump(env: Env, bounty_ids: Vec<u64>) -> Result<(), Error> {
         bounty::bump(env, bounty_ids)
     }
