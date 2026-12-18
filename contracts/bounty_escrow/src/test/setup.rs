@@ -1,7 +1,7 @@
 use soroban_sdk::{
-    Address, Env,
-    testutils::{Address as _, Ledger},
+    testutils::{Address as _, IssuerFlags, Ledger},
     token::{StellarAssetClient, TokenClient},
+    Address, Env,
 };
 
 use crate::{BountyEscrow, BountyEscrowClient};
@@ -75,12 +75,12 @@ impl<'a> Ctx<'a> {
         let treasury = Address::generate(&env);
         let maintainer = Address::generate(&env);
         let winner = Address::generate(&env);
-        let token = env
-            .register_stellar_asset_contract_v2(Address::generate(&env))
-            .address();
-        let token2 = env
-            .register_stellar_asset_contract_v2(Address::generate(&env))
-            .address();
+        let token_sac = env.register_stellar_asset_contract_v2(Address::generate(&env));
+        token_sac.issuer().set_flag(IssuerFlags::RevocableFlag);
+        let token = token_sac.address();
+        let token2_sac = env.register_stellar_asset_contract_v2(Address::generate(&env));
+        token2_sac.issuer().set_flag(IssuerFlags::RevocableFlag);
+        let token2 = token2_sac.address();
         client.init(&crate::InitParams {
             admin: admin.clone(),
             relayer: relayer.clone(),
@@ -153,6 +153,7 @@ impl<'a> Ctx<'a> {
 
     /// Funds a bounty on `token` as the given maintainer (rather than the
     /// default `Ctx::maintainer`). 100 units, 7 days, relayer allowed.
+    #[expect(dead_code, reason = "helper for tests that need a second maintainer")]
     pub fn fund_as(&self, maintainer: &Address, issue: u64) -> u64 {
         self.client.fund_bounty(&crate::FundBountyParams {
             maintainer: (*maintainer).clone(),
@@ -168,6 +169,9 @@ impl<'a> Ctx<'a> {
     pub fn assert_invariant(&self, token: &Address) {
         let t = self.client.get_totals(token);
         assert_eq!(t.funded, t.released_net + t.fees + t.refunded + t.held);
-        assert_eq!(t.held + t.accrued_fees, self.contract_bal(token));
+        assert_eq!(
+            t.held + self.client.claimable_total(token) + t.accrued_fees,
+            self.contract_bal(token)
+        );
     }
 }

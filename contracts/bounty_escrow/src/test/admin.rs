@@ -1,9 +1,9 @@
-use std::vec::Vec;
+use std::{vec, vec::Vec};
 
 use soroban_sdk::{
-    Address, BytesN,
     testutils::{Address as _, Events as _},
     token::StellarAssetClient,
+    Address, BytesN,
 };
 
 use super::setup::*;
@@ -639,6 +639,19 @@ fn upgrade_swaps_the_code_and_keeps_state() {
 }
 
 #[test]
+fn upgrade_expired_after_execution_window() {
+    let c = Ctx::new();
+    let hash = BytesN::from_array(&c.env, &[3; 32]);
+    c.client.propose_upgrade(&c.admin, &hash);
+    let delay = c.client.upgrade_delay();
+    c.set_time(c.now() + delay * 2);
+    assert_eq!(
+        c.client.try_execute_upgrade(&c.admin).unwrap_err().unwrap(),
+        Error::UpgradeExpired
+    );
+}
+
+#[test]
 fn upgrade_requires_admin_signature() {
     let c = Ctx::new();
     let hash = c.env.deployer().upload_contract_wasm(WASM);
@@ -652,7 +665,13 @@ fn upgrade_can_be_replaced_cancelled_and_delay_only_increased() {
     let first = BytesN::from_array(&c.env, &[1; 32]);
     let second = BytesN::from_array(&c.env, &[2; 32]);
     c.client.propose_upgrade(&c.admin, &first);
-    c.client.propose_upgrade(&c.admin, &second);
+    assert_eq!(
+        c.client
+            .try_propose_upgrade(&c.admin, &second)
+            .unwrap_err()
+            .unwrap(),
+        Error::UpgradeAlreadyPending
+    );
     c.client.cancel_upgrade(&c.admin);
     assert_eq!(
         c.client.try_execute_upgrade(&c.admin).unwrap_err().unwrap(),
@@ -700,41 +719,36 @@ fn totals_and_token_views_are_pure_for_unseen_and_removed_tokens() {
     assert_eq!(c.client.get_totals(&unseen), Totals::default());
     assert_eq!(c.client.get_token(&unseen), None);
     c.env.as_contract(&c.client.address, || {
-        assert!(
-            !c.env
-                .storage()
-                .persistent()
-                .has(&DataKey::Totals(unseen.clone()))
-        );
-        assert!(
-            !c.env
-                .storage()
-                .persistent()
-                .has(&DataKey::Token(unseen.clone()))
-        );
-        assert!(
-            !c.env
-                .storage()
-                .instance()
-                .has(&DataKey::Token(unseen.clone()))
-        );
+        assert!(!c
+            .env
+            .storage()
+            .persistent()
+            .has(&DataKey::Totals(unseen.clone())));
+        assert!(!c
+            .env
+            .storage()
+            .persistent()
+            .has(&DataKey::Token(unseen.clone())));
+        assert!(!c
+            .env
+            .storage()
+            .instance()
+            .has(&DataKey::Token(unseen.clone())));
     });
 
     c.client.remove_token(&c.admin, &c.token);
     assert_eq!(c.client.get_token(&c.token), None);
     c.env.as_contract(&c.client.address, || {
-        assert!(
-            !c.env
-                .storage()
-                .persistent()
-                .has(&DataKey::Token(c.token.clone()))
-        );
-        assert!(
-            !c.env
-                .storage()
-                .instance()
-                .has(&DataKey::Token(c.token.clone()))
-        );
+        assert!(!c
+            .env
+            .storage()
+            .persistent()
+            .has(&DataKey::Token(c.token.clone())));
+        assert!(!c
+            .env
+            .storage()
+            .instance()
+            .has(&DataKey::Token(c.token.clone())));
     });
 }
 
@@ -827,7 +841,11 @@ fn all_state_changing_entry_points_before_init_return_not_initialized() {
     ];
     let bump_ids = soroban_sdk::vec![&env, 1u64];
 
-    let cases: [(&str, Error); 31] = [
+    #[allow(
+        unused_mut,
+        reason = "only pushed to when the direct-upgrade feature is enabled"
+    )]
+    let mut cases: Vec<(&str, Error)> = vec![
         // Admin entry points
         (
             "set_token",
@@ -894,7 +912,6 @@ fn all_state_changing_entry_points_before_init_return_not_initialized() {
             "withdraw_fees",
             cl.try_withdraw_fees(&a, &tok).unwrap_err().unwrap(),
         ),
-        ("upgrade", cl.try_upgrade(&a, &hash).unwrap_err().unwrap()),
         // Bounty lifecycle & keeper entry points
         (
             "fund_bounty",
@@ -946,6 +963,8 @@ fn all_state_changing_entry_points_before_init_return_not_initialized() {
         ("claim", cl.try_claim(&a, &1).unwrap_err().unwrap()),
         ("bump", cl.try_bump(&bump_ids).unwrap_err().unwrap()),
     ];
+    #[cfg(feature = "direct-upgrade")]
+    cases.push(("upgrade", cl.try_upgrade(&a, &hash).unwrap_err().unwrap()));
 
     for (name, err) in cases {
         assert_eq!(

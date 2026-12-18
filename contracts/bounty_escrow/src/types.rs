@@ -1,8 +1,8 @@
-use soroban_sdk::{Address, BytesN, contracttype};
+use soroban_sdk::{contracttype, Address, BytesN};
 
 use crate::{
-    Error,
     math::{add, sub},
+    Error,
 };
 
 #[contracttype]
@@ -190,7 +190,12 @@ pub struct PolicyConfig {
     pub max_duration_secs: u64,
 }
 
-/// Per-token accounting: funded == released_net + fees + refunded + held.
+/// Per-token accounting.
+///
+/// Books invariant: `funded == released_net + fees + refunded + held`.
+/// Real balance invariant: `held + ClaimableTotal(token) + accrued_fees == token.balance(contract)`.
+/// `fees` is cumulative fees accrued (including withdrawn); `accrued_fees` is the part still
+/// held in the contract and paid out by `withdraw_fees`.
 #[contracttype]
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct Totals {

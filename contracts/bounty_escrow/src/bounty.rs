@@ -432,7 +432,9 @@ pub(crate) fn expire_dispute(env: Env, caller: Address, bounty_id: u64) -> Resul
     // The deadline kept running while the bounty was disputed, so push it out by the time
     // spent disputed. The result is capped at `max_duration_secs` from now and never shortened.
     let disputed_for = now.saturating_sub(record.opened_at);
-    let latest = now.checked_add(cfg.max_duration_secs).ok_or(Error::Overflow)?;
+    let latest = now
+        .checked_add(cfg.max_duration_secs)
+        .ok_or(Error::Overflow)?;
     let extended = b
         .deadline
         .checked_add(disputed_for)
@@ -580,10 +582,7 @@ pub(crate) fn get_dispute_timeout(env: Env) -> u64 {
     storage::dispute_timeout(&env)
 }
 
-pub(crate) fn get_dispute(
-    env: Env,
-    bounty_id: u64,
-) -> Result<Option<(DisputeRecord, u64)>, Error> {
+pub(crate) fn get_dispute(env: Env, bounty_id: u64) -> Result<Option<(DisputeRecord, u64)>, Error> {
     let Some(record) = storage::peek_dispute(&env, bounty_id) else {
         return Ok(None);
     };

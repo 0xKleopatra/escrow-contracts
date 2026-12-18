@@ -1,10 +1,10 @@
 use crate::{
-    WinnerShare,
     errors::Error,
     fees,
     test::setup::{Ctx, UNIT},
+    WinnerShare,
 };
-use soroban_sdk::{Address, testutils::Address as _};
+use soroban_sdk::{testutils::Address as _, Address};
 
 #[test]
 fn quote_release_matches_real_release_payout() {
@@ -80,8 +80,7 @@ fn quote_release_split_matches_real_split_payout() {
 fn token_balance_reports_donated_tokens() {
     let c = Ctx::new();
     let id = c.fund(1011);
-    soroban_sdk::token::StellarAssetClient::new(&c.env, &c.token)
-        .set_authorized(&c.winner, &false);
+    soroban_sdk::token::StellarAssetClient::new(&c.env, &c.token).set_authorized(&c.winner, &false);
     assert!(c.client.release(&c.maintainer, &id, &c.winner).deferred);
 
     let (before_balance, before_expected) = c.client.token_balance(&c.token);

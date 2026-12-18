@@ -1,4 +1,4 @@
-use soroban_sdk::{Address, BytesN, Symbol, Vec, contractevent};
+use soroban_sdk::{contractevent, Address, BytesN, Symbol, Vec};
 
 use crate::types::SplitPayout;
 
@@ -20,6 +20,7 @@ pub struct Funded {
     pub token: Address,
     pub amount: i128,
     pub fee_bps: u32,
+    pub grace_secs: u64,
     pub deadline: u64,
     pub relayer_allowed: bool,
 }
