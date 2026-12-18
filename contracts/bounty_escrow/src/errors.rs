@@ -253,4 +253,12 @@ pub enum Error {
     /// Entry points: `remove_relayer_limit`
     /// Recovery: Show that no relayer cap is active for this token; no change is needed.
     RelayerLimitNotSet = 35,
+
+    /// `withdraw_fees` was called while no fees have accrued for the token, so there is nothing to withdraw.
+    /// Unlike `AmountTooSmall`, this is not an input error: the caller did not pass a bad amount.
+    ///
+    /// Code: 36
+    /// Entry points: `withdraw_fees`
+    /// Recovery: Show that no fees are available yet; retry after a release or refund accrues fees.
+    NoFeesToWithdraw = 36,
 }

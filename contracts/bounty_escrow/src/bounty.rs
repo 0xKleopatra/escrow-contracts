@@ -413,6 +413,11 @@ pub(crate) fn top_up(
     Ok(())
 }
 
+/// Returns the bounty to `Open` once the dispute timeout has passed, without a judgement.
+///
+/// Returns `InvalidStatus` if the bounty is not `Disputed`, or if its dispute record is missing.
+/// `bump` extends the dispute record of disputed bounties, so a missing record means it expired
+/// before a bump ran. In that case only the arbiter can settle the bounty through `resolve`.
 pub(crate) fn expire_dispute(env: Env, caller: Address, bounty_id: u64) -> Result<(), Error> {
     caller.require_auth();
     let cfg = storage::get_config(&env)?;
@@ -723,6 +728,16 @@ pub(crate) fn bump(env: Env, bounty_ids: Vec<u64>) -> Result<(), Error> {
                 let totals_key = DataKey::Totals(b.token.clone());
                 if env.storage().persistent().has(&totals_key) {
                     storage::bump_persistent_max(&env, &totals_key);
+                }
+                // Top-up count: without it a long-idle bounty resets to zero top-ups (#255).
+                let top_ups_key = DataKey::TopUps(id);
+                if env.storage().persistent().has(&top_ups_key) {
+                    storage::bump_persistent_max(&env, &top_ups_key);
+                }
+                // A disputed bounty needs its dispute record alive so expire_dispute can run (#254).
+                let dispute_key = DataKey::Dispute(id);
+                if b.status == Status::Disputed && env.storage().persistent().has(&dispute_key) {
+                    storage::bump_persistent_max(&env, &dispute_key);
                 }
             }
             // A terminal bounty can still hold an unclaimed deferred payout. Keep that credit
