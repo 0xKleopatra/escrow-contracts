@@ -697,6 +697,34 @@ fn release_split_rejects_arbiter_and_treasury_as_winner() {
 }
 
 #[test]
+fn relayer_fixed_window_allows_full_cap_again_right_after_boundary() {
+    let c = Ctx::new();
+    c.set_time(2 * DAY);
+    c.client
+        .set_relayer_limit(&c.admin, &c.token, &DAY, &(100 * UNIT));
+    let first = c.fund_with(1, UNIT, true);
+    let second = c.fund_with(2, 99 * UNIT, true);
+    let third = c.fund_with(3, UNIT, true);
+
+    // The fixed window opens at 2 * DAY with a small release.
+    c.client.release(&c.relayer, &first, &c.winner);
+    // Just before the window ends the relayer spends the rest of the cap.
+    c.set_time(3 * DAY - 1);
+    c.client.release(&c.relayer, &second, &c.winner);
+    // One second later the window resets, so the full cap is available again (#257).
+    c.set_time(3 * DAY);
+    c.client.release(&c.relayer, &third, &c.winner);
+    assert_eq!(
+        c.client.relayer_remaining(&c.token),
+        Some(crate::RelayerQuota {
+            used: UNIT,
+            remaining: 99 * UNIT,
+            resets_at: 4 * DAY,
+        })
+    );
+}
+
+#[test]
 fn release_split_is_charged_against_relayer_limit() {
     let c = Ctx::new();
     let second = Address::generate(&c.env);
