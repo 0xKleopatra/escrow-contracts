@@ -121,6 +121,24 @@ fn close_bounty(env: &Env, bounty: &mut Bounty, status: Status, winner: Option<A
     storage::clear_active(env, bounty.repo_id, bounty.issue);
 }
 
+/// Rejects a payout winner that a release or resolution may never pay: the maintainer or the
+/// contract itself (`SelfPayout`), or the arbiter or the treasury (`ConflictOfInterest`).
+/// `release`, `release_split` and `settle` all share this check.
+fn check_winner(
+    env: &Env,
+    cfg: &types::Config,
+    maintainer: &Address,
+    winner: &Address,
+) -> Result<(), Error> {
+    if winner == maintainer || *winner == env.current_contract_address() {
+        return Err(Error::SelfPayout);
+    }
+    if *winner == cfg.arbiter || *winner == cfg.treasury {
+        return Err(Error::ConflictOfInterest);
+    }
+    Ok(())
+}
+
 /// Charges `amount` against the relayer's rolling cap for `token`.
 ///
 /// Windows are fixed, not sliding: a new window starts (anchored at `now`)
@@ -203,7 +221,7 @@ impl BountyEscrow {
     /// # Checks
     /// - Bounty status must be `Status::Open`.
     /// - If called by relayer: bounty must have `relayer_allowed == true` and transfer must not exceed rolling relayer rate cap.
-    /// - `winner` cannot be the maintainer or the contract address (`SelfPayout`).
+    /// - `winner` cannot be the maintainer or the contract address (`SelfPayout`), nor the arbiter or treasury (`ConflictOfInterest`).
     /// - If the token transfer to `winner` fails (e.g. no trustline), payout is deferred to `claim` instead of reverting.
     ///
     /// # Errors
@@ -214,6 +232,7 @@ impl BountyEscrow {
     /// - `Error::RelayerNotAllowed`: Called by relayer, but maintainer opted out of relayer release.
     /// - `Error::RelayerLimitExceeded`: Relayer release amount exceeds rolling per-token quota.
     /// - `Error::SelfPayout`: Winner is the maintainer or the contract itself.
+    /// - `Error::ConflictOfInterest`: Winner is the arbiter or the treasury.
     /// - `Error::Overflow`: Arithmetic overflow calculating fee, net, or balance totals.
     pub fn release(
         env: Env,
@@ -233,7 +252,7 @@ impl BountyEscrow {
     /// # Checks
     /// - Bounty status must be `Status::Open`.
     /// - `winners` must contain between 1 and 5 unique winner addresses.
-    /// - No winner address may be the maintainer or the contract address (`SelfPayout`).
+    /// - No winner address may be the maintainer or the contract address (`SelfPayout`), nor the arbiter or treasury (`ConflictOfInterest`).
     /// - Winner shares must sum to exactly 10,000 bps (100%).
     /// - If called by relayer: checks relayer authorization and rolling rate cap.
     /// - Integer rounding dust from division is allocated to the first winner.
@@ -247,6 +266,7 @@ impl BountyEscrow {
     /// - `Error::RelayerNotAllowed`: Called by relayer on a bounty without relayer permissions.
     /// - `Error::RelayerLimitExceeded`: Relayer release volume exceeds rolling cap.
     /// - `Error::SelfPayout`: Any winner is the maintainer or the contract address.
+    /// - `Error::ConflictOfInterest`: Any winner is the arbiter or the treasury.
     /// - `Error::InvalidSplit`: Total basis points do not equal 10,000.
     /// - `Error::Overflow`: Arithmetic overflow calculating payouts or totals.
     pub fn release_split(
@@ -1108,13 +1128,7 @@ fn settle(
     if winner_bps > 0 {
         match &winner {
             None => return Err(Error::InvalidSplit),
-            Some(w) if *w == b.maintainer || *w == env.current_contract_address() => {
-                return Err(Error::SelfPayout);
-            }
-            Some(w) if *w == cfg.arbiter || *w == cfg.treasury => {
-                return Err(Error::ConflictOfInterest);
-            }
-            Some(_) => {}
+            Some(w) => check_winner(env, &cfg, &b.maintainer, w)?,
         }
         fee = fees::fee(portion, b.fee_bps)?;
         winner_net = sub(portion, fee)?;
