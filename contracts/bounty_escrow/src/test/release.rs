@@ -495,14 +495,14 @@ fn set_relayer_limit_rejects_zero_window_and_zero_cap() {
             .try_set_relayer_limit(&c.admin, &c.token, &0, &(100 * UNIT))
             .unwrap_err()
             .unwrap(),
-        Error::InvalidDeadline
+        Error::InvalidLimits
     );
     assert_eq!(
         c.client
             .try_set_relayer_limit(&c.admin, &c.token, &DAY, &0)
             .unwrap_err()
             .unwrap(),
-        Error::InvalidDeadline
+        Error::InvalidLimits
     );
     // No limit was stored: the relayer can still release more than any cap.
     let id = c.fund_with(1, 500 * UNIT, true);
