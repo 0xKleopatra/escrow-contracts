@@ -61,15 +61,27 @@ bounty_fee() { inv admin get_bounty --id "$1" | python3 -c 'import json,sys; pri
 # Extract bounty_id from fund_bounty response (returned as a string)
 extract_bounty_id() { python3 -c 'import json,sys; print(int(json.load(sys.stdin)))'; }
 
-# #114: pass FundBountyParams as JSON. The i128 amount must be a JSON string,
-# whereas u64 and bool fields are represented as JSON numbers and booleans.
+# #114: pass FundBountyParams as JSON. Soroban CLI expects u64 and i128 values
+# as decimal strings; booleans remain JSON booleans.
 fund_params() {
   local issue=$1 relayer_allowed=$2
   jq -nc --arg maintainer "$MAINT" --arg token "$NATIVE" \
-    --argjson repo_id 1 --argjson issue "$issue" \
-    --arg amount "$AMOUNT" --argjson deadline "$DL" \
+    --arg repo_id 1 --arg issue "$issue" \
+    --arg amount "$AMOUNT" --arg deadline "$DL" \
     --argjson relayer_allowed "$relayer_allowed" \
     '{maintainer: $maintainer, repo_id: $repo_id, issue: $issue, token: $token, amount: $amount, deadline: $deadline, relayer_allowed: $relayer_allowed}'
+}
+assert_fund_params_encoding() {
+  local params
+  params=$(fund_params "$ISSUE" true)
+  jq -e '
+    (.repo_id | type == "string") and
+    (.issue | type == "string") and
+    (.deadline | type == "string") and
+    (.amount | type == "string") and
+    (.relayer_allowed | type == "boolean")
+  ' <<<"$params" >/dev/null || fail "fund_bounty CLI JSON has incorrect parameter types"
+  echo "ok   fund_bounty CLI JSON encodes u64/i128 as strings"
 }
 
 AMOUNT=100000000
@@ -87,6 +99,7 @@ MAINT_B=$(( AMOUNT - PORTION_B ))            # run B: dust-free remainder back t
 DL=$(( $(date +%s) + 2*86400 ))
 ISSUE=$(date +%s)
 CONTRIB=$(a contributor); TREAS=$(a treasury); MAINT=$(a maintainer)
+assert_fund_params_encoding
 
 echo "== A: fund -> release"
 K0=$(bal "$ID")

@@ -111,12 +111,29 @@ sequenceDiagram
 | `init` | `params: InitParams` | `admin: Address`, `relayer: Address`, `arbiter: Address`, `treasury: Address`, `fee_bps: u32`, `grace_secs: u64`, `min_duration_secs: u64`, `max_duration_secs: u64` |
 | `fund_bounty` | `params: FundBountyParams` | `maintainer: Address`, `repo_id: u64`, `issue: u64`, `token: Address`, `amount: i128`, `deadline: u64`, `relayer_allowed: bool` |
 
-Rust clients must now pass references to `InitParams` and `FundBountyParams`. Stellar CLI callers pass the JSON object using `--params '<json object>'` after `init` or `fund_bounty`. In CLI JSON, `amount` is an i128 encoded as a **string**; the smaller integers and boolean are encoded as JSON numbers and boolean. For example:
+Rust clients must now pass references to `InitParams` and `FundBountyParams`. Stellar CLI callers pass the JSON object using `--params '<json object>'` after `init` or `fund_bounty`. In CLI JSON, encode every `u64` and `i128` as a decimal **string** (not a JSON number); booleans remain JSON booleans. The generated TypeScript bindings use `bigint` for these wide integers. These examples pass the same values:
 
 ```bash
 stellar contract invoke --id "$ID" --source "$MAINTAINER" --network testnet -- fund_bounty \
-  --params "{\"maintainer\":\"$MAINTAINER_ADDR\",\"repo_id\":1,\"issue\":42,\"token\":\"$TOKEN_ID\",\"amount\":\"10000000\",\"deadline\":1800000000,\"relayer_allowed\":true}"
+    --params "{\"maintainer\":\"$MAINTAINER_ADDR\",\"repo_id\":\"1\",\"issue\":\"42\",\"token\":\"$TOKEN_ID\",\"amount\":\"10000000\",\"deadline\":\"1800000000\",\"relayer_allowed\":true}"
 ```
+
+```ts
+const params: FundBountyParams = {
+    maintainer: maintainerAddress,
+    repo_id: 1n,
+    issue: 42n,
+    token: tokenAddress,
+    amount: 10_000_000n,
+    deadline: 1_800_000_000n,
+    relayer_allowed: true,
+};
+
+const tx = await client.fund_bounty({ params });
+await tx.signAndSend();
+```
+
+`FundBountyParams` itself has no `Option` fields. In generated TypeScript bindings, a Soroban `Option<T>` is typed as `T | undefined`: supply the value for `Some(value)` or `undefined` for `None`. In CLI JSON, use the value for `Some(value)` or `null` for `None`.
 
 To regenerate the TypeScript contract client from the rebuilt Wasm, run `OUTPUT_DIR=/path/to/escrow-app/packages/contract-client ./scripts/bindings.sh`. This script rebuilds the Wasm and overwrites the target client with Stellar-generated bindings; the generated client lives in the downstream escrow-app repository and must be regenerated and deployed together with this breaking contract release. Neither old positional TypeScript calls nor old CLI flags are compatible with the new Wasm ABI.
 
