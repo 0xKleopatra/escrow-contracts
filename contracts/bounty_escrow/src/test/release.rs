@@ -857,3 +857,22 @@ fn release_split_rejects_relayer_when_not_allowed() {
     c.client.release_split(&c.maintainer, &id, &shares);
     assert_eq!(c.bal(&c.token, &c.winner), 97 * UNIT);
 }
+
+#[test]
+fn arbiter_cannot_release() {
+    let c = Ctx::new();
+    let id = c.fund(1);
+    let contract_before = c.contract_bal(&c.token);
+    let winner_before = c.bal(&c.token, &c.winner);
+
+    assert_eq!(
+        c.client
+            .try_release(&c.arbiter, &id, &c.winner)
+            .unwrap_err()
+            .unwrap(),
+        Error::Unauthorized
+    );
+    assert_eq!(c.client.get_bounty(&id).status, Status::Open);
+    assert_eq!(c.contract_bal(&c.token), contract_before);
+    assert_eq!(c.bal(&c.token, &c.winner), winner_before);
+}
