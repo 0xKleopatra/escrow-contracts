@@ -171,7 +171,7 @@ jobs:
           exit 1
       - name: create and fund local identities
         run: |
-          for role in admin arbiter treasury relayer maintainer contributor; do
+          for role in admin arbiter treasury relayer maintainer contributor deferral; do
             stellar keys generate "se-local-$role"
           done
           for role in admin arbiter treasury relayer maintainer contributor; do
