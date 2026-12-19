@@ -11,7 +11,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased]
 
+### Added
+- **`disable_relayer(maintainer, id)` (#73):** One-way revocation of `relayer_allowed` on a single bounty. Callable only by that bounty's maintainer; there is no corresponding re-enable. Emits `relayer_disabled`. New error `RelayerAlreadyDisabled` (40).
+- **`cancel_bounty(maintainer, arbiter, id) -> RefundSettlement` (#71):** Cancels an `Open` bounty before its deadline on the joint signature of the maintainer and the configured arbiter. Full refund, no fee; clears the active `(repo_id, issue)` lock like `refund`. New `Status::Cancelled` variant and `cancelled` event. New error `CancelWindowClosed` (39).
+- **`docs/PARAMETERS.md` (#72):** Documents every production deploy parameter and compile-time constant, the reasoning behind its value, and which are enforced by a build-time `assert!`. Linked from `README.md`.
+
 ### Changed
+- **BREAKING (interface):** `release(caller, id, winner, pr_number: u64)` (#70) takes a new, final `pr_number` argument recording the merged pull request that triggered the payout. It is recorded as given (not validated against GitHub) and emitted on the `released` event's new `pr_number` field. Bindings must be regenerated.
 - **`set_relayer_limit` error (#261):** A zero `window_secs` or non-positive `cap` now returns `InvalidLimits` (31) instead of `InvalidDeadline` (8).
 - **`set_dispute_timeout` error (#261):** A zero timeout now returns the new `InvalidTimeout` (36) instead of `InvalidDeadline` (8).
 - **`bump` error (#260):** A list longer than `MAX_BUMP_LIMIT` now returns the new `BatchTooLarge` (37) instead of `AmountTooLarge` (7).

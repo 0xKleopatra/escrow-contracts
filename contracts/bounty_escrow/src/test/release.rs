@@ -19,12 +19,15 @@ fn admin_cannot_release() {
         invoke: &MockAuthInvoke {
             contract: &c.client.address,
             fn_name: "release",
-            args: (c.admin.clone(), id, c.winner.clone()).into_val(&c.env),
+            args: (c.admin.clone(), id, c.winner.clone(), 0u64).into_val(&c.env),
             sub_invokes: &[],
         },
     }]);
     assert_eq!(
-        c.client.try_release(&c.admin, &id, &c.winner).unwrap_err().unwrap(),
+        c.client
+            .try_release(&c.admin, &id, &c.winner, &0u64)
+            .unwrap_err()
+            .unwrap(),
         Error::Unauthorized
     );
 }
@@ -39,11 +42,14 @@ fn set_relayer_rotation_moves_release_power() {
     c.client.set_relayer(&c.admin, &new_relayer);
 
     assert_eq!(
-        c.client.try_release(&c.relayer, &id, &c.winner).unwrap_err().unwrap(),
+        c.client
+            .try_release(&c.relayer, &id, &c.winner, &0u64)
+            .unwrap_err()
+            .unwrap(),
         Error::Unauthorized
     );
 
-    c.client.release(&new_relayer, &id, &c.winner);
+    c.client.release(&new_relayer, &id, &c.winner, &42u64);
     let expected = crate::events::Released {
         id,
         winner: c.winner.clone(),
@@ -51,6 +57,7 @@ fn set_relayer_rotation_moves_release_power() {
         fee: 3 * UNIT,
         caller: new_relayer,
         deferred: false,
+        pr_number: 42,
     };
     assert_eq!(
         c.env.events().all().events().last().unwrap(),
@@ -66,7 +73,7 @@ fn treasury_rotation_applies_to_fees_from_bounties_released_earlier() {
     // fees already accrued under the old treasury.
     let c = Ctx::new();
     let id = c.fund(1);
-    c.client.release(&c.maintainer, &id, &c.winner); // fee = 3 * UNIT accrues
+    c.client.release(&c.maintainer, &id, &c.winner, &0u64); // fee = 3 * UNIT accrues
 
     let new_treasury = Address::generate(&c.env);
     c.client.set_treasury(&c.admin, &new_treasury);
@@ -92,7 +99,7 @@ fn split(c: &Ctx, shares: &[(Address, u32)]) -> SVec<WinnerShare> {
 fn maintainer_releases_with_correct_fee() {
     let c = Ctx::new();
     let id = c.fund(1);
-    let settlement = c.client.release(&c.maintainer, &id, &c.winner);
+    let settlement = c.client.release(&c.maintainer, &id, &c.winner, &0u64);
     assert_eq!(settlement.net, 97 * UNIT);
     assert_eq!(settlement.fee, 3 * UNIT);
     assert!(!settlement.deferred);
@@ -115,7 +122,7 @@ fn maintainer_releases_with_correct_fee() {
 fn relayer_releases_when_allowed() {
     let c = Ctx::new();
     let id = c.fund_with(1, 100 * UNIT, true);
-    c.client.release(&c.relayer, &id, &c.winner);
+    c.client.release(&c.relayer, &id, &c.winner, &0u64);
     assert_eq!(c.bal(&c.token, &c.winner), 97 * UNIT);
 }
 
@@ -153,9 +160,9 @@ fn release_authorization_returns_each_authorized_role() {
 fn relayer_rejected_when_not_allowed() {
     let c = Ctx::new();
     let id = c.fund_with(1, 100 * UNIT, false);
-    let r = c.client.try_release(&c.relayer, &id, &c.winner);
+    let r = c.client.try_release(&c.relayer, &id, &c.winner, &0u64);
     assert_eq!(r.unwrap_err().unwrap(), Error::RelayerNotAllowed);
-    c.client.release(&c.maintainer, &id, &c.winner);
+    c.client.release(&c.maintainer, &id, &c.winner, &0u64);
 }
 
 #[test]
@@ -164,7 +171,7 @@ fn random_address_rejected() {
     let id = c.fund(1);
     let r = c
         .client
-        .try_release(&Address::generate(&c.env), &id, &c.winner);
+        .try_release(&Address::generate(&c.env), &id, &c.winner, &0u64);
     assert_eq!(r.unwrap_err().unwrap(), Error::Unauthorized);
 }
 
@@ -172,7 +179,9 @@ fn random_address_rejected() {
 fn self_payout_rejected() {
     let c = Ctx::new();
     let id = c.fund(1);
-    let r = c.client.try_release(&c.maintainer, &id, &c.maintainer);
+    let r = c
+        .client
+        .try_release(&c.maintainer, &id, &c.maintainer, &0u64);
     assert_eq!(r.unwrap_err().unwrap(), Error::SelfPayout);
 }
 
@@ -181,7 +190,7 @@ fn release_after_deadline_before_refund_works() {
     let c = Ctx::new();
     let id = c.fund(1);
     c.set_time(c.now() + 7 * DAY + GRACE + 10 * DAY);
-    c.client.release(&c.maintainer, &id, &c.winner);
+    c.client.release(&c.maintainer, &id, &c.winner, &0u64);
     assert_eq!(c.client.get_bounty(&id).status, Status::Released);
 }
 
@@ -190,7 +199,7 @@ fn release_keeps_working_while_paused() {
     let c = Ctx::new();
     let id = c.fund(1);
     c.client.pause(&c.admin);
-    c.client.release(&c.maintainer, &id, &c.winner);
+    c.client.release(&c.maintainer, &id, &c.winner, &0u64);
     assert_eq!(c.client.get_bounty(&id).status, Status::Released);
     let blocked = c.client.try_fund_bounty(&crate::FundBountyParams {
         maintainer: c.maintainer.clone(),
@@ -208,8 +217,8 @@ fn release_keeps_working_while_paused() {
 fn double_release_rejected() {
     let c = Ctx::new();
     let id = c.fund(1);
-    c.client.release(&c.maintainer, &id, &c.winner);
-    let r = c.client.try_release(&c.maintainer, &id, &c.winner);
+    c.client.release(&c.maintainer, &id, &c.winner, &0u64);
+    let r = c.client.try_release(&c.maintainer, &id, &c.winner, &0u64);
     assert_eq!(r.unwrap_err().unwrap(), Error::InvalidStatus);
     assert_eq!(c.bal(&c.token, &c.winner), 97 * UNIT);
 }
@@ -219,7 +228,7 @@ fn release_on_disputed_rejected() {
     let c = Ctx::new();
     let id = c.fund(1);
     c.client.open_dispute(&c.maintainer, &id);
-    let r = c.client.try_release(&c.maintainer, &id, &c.winner);
+    let r = c.client.try_release(&c.maintainer, &id, &c.winner, &0u64);
     assert_eq!(r.unwrap_err().unwrap(), Error::InvalidStatus);
 }
 
@@ -228,7 +237,7 @@ fn fee_snapshot_survives_fee_change_and_dust_goes_to_winner() {
     let c = Ctx::new();
     let id = c.fund_with(1, 33 * UNIT / 10 + 1, true); // fee rounds down
     c.client.set_fee(&c.admin, &1_000);
-    c.client.release(&c.maintainer, &id, &c.winner);
+    c.client.release(&c.maintainer, &id, &c.winner, &0u64);
     let amount = 33 * UNIT / 10 + 1;
     let fee = amount * 300 / 10_000;
     assert_eq!(c.bal(&c.token, &c.treasury), 0);
@@ -243,7 +252,10 @@ fn release_requires_caller_auth() {
     let c = Ctx::new();
     let id = c.fund(1);
     c.env.set_auths(&[]);
-    assert!(c.client.try_release(&c.maintainer, &id, &c.winner).is_err());
+    assert!(c
+        .client
+        .try_release(&c.maintainer, &id, &c.winner, &0u64)
+        .is_err());
 }
 
 #[test]
@@ -251,7 +263,7 @@ fn zero_fee_pays_treasury_nothing() {
     let c = Ctx::new();
     c.client.set_fee(&c.admin, &0);
     let id = c.fund(1);
-    c.client.release(&c.maintainer, &id, &c.winner);
+    c.client.release(&c.maintainer, &id, &c.winner, &0u64);
     assert_eq!(c.bal(&c.token, &c.treasury), 0);
     assert_eq!(c.bal(&c.token, &c.winner), 100 * UNIT);
 }
@@ -261,7 +273,7 @@ fn tiny_amount_rounds_fee_to_zero() {
     let c = CtxBuilder::new().fee_bps(300).limits(1, 500 * UNIT).build();
     let id = c.fund_with(99, 33, true);
 
-    let settlement = c.client.release(&c.maintainer, &id, &c.winner);
+    let settlement = c.client.release(&c.maintainer, &id, &c.winner, &0u64);
     assert_eq!(settlement.fee, 0);
     assert_eq!(settlement.net, 33);
     assert_eq!(c.bal(&c.token, &c.winner), 33);
@@ -273,7 +285,9 @@ fn tiny_amount_rounds_fee_to_zero() {
 fn contract_address_as_winner_rejected() {
     let c = Ctx::new();
     let id = c.fund(1);
-    let r = c.client.try_release(&c.maintainer, &id, &c.client.address);
+    let r = c
+        .client
+        .try_release(&c.maintainer, &id, &c.client.address, &0u64);
     assert_eq!(r.unwrap_err().unwrap(), Error::SelfPayout);
     assert_eq!(c.contract_bal(&c.token), 100 * UNIT);
 }
@@ -364,19 +378,19 @@ fn relayer_limit_caps_and_rolls_over_but_maintainer_bypasses() {
     c.client
         .set_relayer_limit(&c.admin, &c.token, &DAY, &(100 * UNIT));
     let first = c.fund(1);
-    c.client.release(&c.relayer, &first, &c.winner);
+    c.client.release(&c.relayer, &first, &c.winner, &0u64);
     let second = c.fund(2);
     assert_eq!(
         c.client
-            .try_release(&c.relayer, &second, &c.winner)
+            .try_release(&c.relayer, &second, &c.winner, &0u64)
             .unwrap_err()
             .unwrap(),
         Error::RelayerLimitExceeded
     );
-    c.client.release(&c.maintainer, &second, &c.winner);
+    c.client.release(&c.maintainer, &second, &c.winner, &0u64);
     let third = c.fund(3);
     c.set_time(c.now() + DAY);
-    c.client.release(&c.relayer, &third, &c.winner);
+    c.client.release(&c.relayer, &third, &c.winner, &0u64);
 }
 
 // ── Cross-maintainer isolation (#100) ────────────────────────────────────────
@@ -387,7 +401,7 @@ fn maintainer_b_cannot_release_or_dispute_maintainer_as_bounty() {
     let maintainer_b = c.second_maintainer();
     let id_a = c.fund(1);
 
-    let r = c.client.try_release(&maintainer_b, &id_a, &c.winner);
+    let r = c.client.try_release(&maintainer_b, &id_a, &c.winner, &0u64);
     assert_eq!(r.unwrap_err().unwrap(), Error::Unauthorized);
     let r = c.client.try_open_dispute(&maintainer_b, &id_a);
     assert_eq!(r.unwrap_err().unwrap(), Error::Unauthorized);
@@ -397,7 +411,7 @@ fn maintainer_b_cannot_release_or_dispute_maintainer_as_bounty() {
     assert_eq!(c.client.get_bounty(&id_a).status, Status::Open);
 
     // The real maintainer can still release normally.
-    c.client.release(&c.maintainer, &id_a, &c.winner);
+    c.client.release(&c.maintainer, &id_a, &c.winner, &0u64);
     assert_eq!(c.bal(&c.token, &c.winner), 97 * UNIT);
 }
 
@@ -416,13 +430,15 @@ fn relayer_release_as_its_own_bounty_maintainer_takes_maintainer_path() {
     // `authorize_release` checks `caller == maintainer` first, so this takes
     // the maintainer path and succeeds even though `relayer_allowed` is
     // false and no relayer rate limit applies here.
-    let settlement = c.client.release(&c.maintainer, &id, &c.winner);
+    let settlement = c.client.release(&c.maintainer, &id, &c.winner, &0u64);
     assert!(!settlement.deferred);
     assert_eq!(c.bal(&c.token, &c.winner), 97 * UNIT);
 
     // SelfPayout is still enforced in this configuration.
     let id2 = c.fund_with(2, 100 * UNIT, false);
-    let r = c.client.try_release(&c.maintainer, &id2, &c.maintainer);
+    let r = c
+        .client
+        .try_release(&c.maintainer, &id2, &c.maintainer, &0u64);
     assert_eq!(r.unwrap_err().unwrap(), Error::SelfPayout);
 }
 
@@ -432,7 +448,7 @@ fn release_at_max_fee_pays_ninety_percent_and_accrues_ten_percent() {
     c.client.set_fee(&c.admin, &crate::fees::MAX_FEE_BPS);
     let id = c.fund(1);
 
-    let settlement = c.client.release(&c.maintainer, &id, &c.winner);
+    let settlement = c.client.release(&c.maintainer, &id, &c.winner, &0u64);
 
     assert_eq!(settlement.net, 90 * UNIT);
     assert_eq!(settlement.fee, 10 * UNIT);
@@ -455,7 +471,7 @@ fn deferred_claim_succeeds_once_and_rejects_second_claim() {
     let c = Ctx::new();
     let id = c.fund(1);
     StellarAssetClient::new(&c.env, &c.token).set_authorized(&c.winner, &false);
-    let settlement = c.client.release(&c.maintainer, &id, &c.winner);
+    let settlement = c.client.release(&c.maintainer, &id, &c.winner, &0u64);
     assert!(settlement.deferred);
 
     let record_before = c.client.get_claim(&id).unwrap();
@@ -486,9 +502,17 @@ fn deferred_claimable_total_accumulates_and_claims_out_of_order() {
     let second = c.fund(2);
     StellarAssetClient::new(&c.env, &c.token).set_authorized(&c.winner, &false);
 
-    assert!(c.client.release(&c.maintainer, &first, &c.winner).deferred);
+    assert!(
+        c.client
+            .release(&c.maintainer, &first, &c.winner, &0u64)
+            .deferred
+    );
     assert_eq!(c.client.claimable_total(&c.token), 97 * UNIT);
-    assert!(c.client.release(&c.maintainer, &second, &c.winner).deferred);
+    assert!(
+        c.client
+            .release(&c.maintainer, &second, &c.winner, &0u64)
+            .deferred
+    );
     assert_eq!(c.client.claimable_total(&c.token), 194 * UNIT);
 
     StellarAssetClient::new(&c.env, &c.token).set_authorized(&c.winner, &true);
@@ -506,7 +530,7 @@ fn deferred_claim_works_while_paused() {
     let c = Ctx::new();
     let id = c.fund(1);
     StellarAssetClient::new(&c.env, &c.token).set_authorized(&c.winner, &false);
-    c.client.release(&c.maintainer, &id, &c.winner);
+    c.client.release(&c.maintainer, &id, &c.winner, &0u64);
     StellarAssetClient::new(&c.env, &c.token).set_authorized(&c.winner, &true);
 
     c.client.pause(&c.admin);
@@ -521,7 +545,7 @@ fn deferred_claim_works_after_token_is_removed() {
     let c = Ctx::new();
     let id = c.fund(1);
     StellarAssetClient::new(&c.env, &c.token).set_authorized(&c.winner, &false);
-    c.client.release(&c.maintainer, &id, &c.winner);
+    c.client.release(&c.maintainer, &id, &c.winner, &0u64);
     StellarAssetClient::new(&c.env, &c.token).set_authorized(&c.winner, &true);
 
     c.client.remove_token(&c.admin, &c.token);
@@ -538,7 +562,7 @@ fn deferred_claim_requires_winner_auth_without_mocked_auth() {
     let c = Ctx::new();
     let id = c.fund(1);
     StellarAssetClient::new(&c.env, &c.token).set_authorized(&c.winner, &false);
-    c.client.release(&c.maintainer, &id, &c.winner);
+    c.client.release(&c.maintainer, &id, &c.winner, &0u64);
     StellarAssetClient::new(&c.env, &c.token).set_authorized(&c.winner, &true);
 
     c.env.set_auths(&[]);
@@ -580,7 +604,7 @@ fn set_relayer_limit_rejects_zero_window_and_zero_cap() {
     );
     // No limit was stored: the relayer can still release more than any cap.
     let id = c.fund_with(1, 500 * UNIT, true);
-    c.client.release(&c.relayer, &id, &c.winner);
+    c.client.release(&c.relayer, &id, &c.winner, &0u64);
 }
 
 #[test]
@@ -613,11 +637,11 @@ fn relayer_usage_is_isolated_per_token() {
 
     // Exhaust token A's cap.
     let a1 = c.fund(1);
-    c.client.release(&c.relayer, &a1, &c.winner);
+    c.client.release(&c.relayer, &a1, &c.winner, &0u64);
     let a2 = c.fund(2);
     assert_eq!(
         c.client
-            .try_release(&c.relayer, &a2, &c.winner)
+            .try_release(&c.relayer, &a2, &c.winner, &0u64)
             .unwrap_err()
             .unwrap(),
         Error::RelayerLimitExceeded
@@ -625,12 +649,12 @@ fn relayer_usage_is_isolated_per_token() {
 
     // Token B's cap is untouched.
     let b1 = fund_token2(&c, 3);
-    c.client.release(&c.relayer, &b1, &c.winner);
+    c.client.release(&c.relayer, &b1, &c.winner, &0u64);
     assert_eq!(c.bal(&c.token2, &c.winner), 97 * UNIT);
     let b2 = fund_token2(&c, 4);
     assert_eq!(
         c.client
-            .try_release(&c.relayer, &b2, &c.winner)
+            .try_release(&c.relayer, &b2, &c.winner, &0u64)
             .unwrap_err()
             .unwrap(),
         Error::RelayerLimitExceeded
@@ -662,7 +686,7 @@ fn relayer_quota_views_report_usage_and_expired_windows() {
     );
 
     let id = c.fund(1);
-    c.client.release(&c.relayer, &id, &c.winner);
+    c.client.release(&c.relayer, &id, &c.winner, &0u64);
     assert_eq!(
         c.client.relayer_remaining(&c.token),
         Some(crate::RelayerQuota {
@@ -694,11 +718,11 @@ fn relayer_limit_window_anchored_at_zero_when_ledger_time_is_small() {
     let second = c.fund(2);
     let third = c.fund(3);
 
-    c.client.release(&c.relayer, &first, &c.winner);
+    c.client.release(&c.relayer, &first, &c.winner, &0u64);
     // Same window: the second release goes over the cap.
     assert_eq!(
         c.client
-            .try_release(&c.relayer, &second, &c.winner)
+            .try_release(&c.relayer, &second, &c.winner, &0u64)
             .unwrap_err()
             .unwrap(),
         Error::RelayerLimitExceeded
@@ -708,7 +732,7 @@ fn relayer_limit_window_anchored_at_zero_when_ledger_time_is_small() {
     c.set_time(DAY - 1);
     assert_eq!(
         c.client
-            .try_release(&c.relayer, &second, &c.winner)
+            .try_release(&c.relayer, &second, &c.winner, &0u64)
             .unwrap_err()
             .unwrap(),
         Error::RelayerLimitExceeded
@@ -717,17 +741,17 @@ fn relayer_limit_window_anchored_at_zero_when_ledger_time_is_small() {
     // Exactly at window_secs the window rolls over: anchoring is at 0, not at
     // the first release (1_000), so the reset happens at DAY, not DAY + 1_000.
     c.set_time(DAY);
-    c.client.release(&c.relayer, &second, &c.winner);
+    c.client.release(&c.relayer, &second, &c.winner, &0u64);
     // The new window is anchored at DAY and is already full.
     assert_eq!(
         c.client
-            .try_release(&c.relayer, &third, &c.winner)
+            .try_release(&c.relayer, &third, &c.winner, &0u64)
             .unwrap_err()
             .unwrap(),
         Error::RelayerLimitExceeded
     );
     c.set_time(2 * DAY);
-    c.client.release(&c.relayer, &third, &c.winner);
+    c.client.release(&c.relayer, &third, &c.winner, &0u64);
 }
 
 #[test]
@@ -736,20 +760,20 @@ fn release_rejects_arbiter_and_treasury_as_winner() {
     let id = c.fund(1);
     assert_eq!(
         c.client
-            .try_release(&c.maintainer, &id, &c.arbiter)
+            .try_release(&c.maintainer, &id, &c.arbiter, &0u64)
             .unwrap_err()
             .unwrap(),
         Error::ConflictOfInterest
     );
     assert_eq!(
         c.client
-            .try_release(&c.maintainer, &id, &c.treasury)
+            .try_release(&c.maintainer, &id, &c.treasury, &0u64)
             .unwrap_err()
             .unwrap(),
         Error::ConflictOfInterest
     );
     // The rejected attempts left the bounty open, so the maintainer can still release it.
-    c.client.release(&c.maintainer, &id, &c.winner);
+    c.client.release(&c.maintainer, &id, &c.winner, &0u64);
 }
 
 #[test]
@@ -766,7 +790,7 @@ fn release_split_rejects_arbiter_and_treasury_as_winner() {
             Error::ConflictOfInterest
         );
     }
-    c.client.release(&c.maintainer, &id, &c.winner);
+    c.client.release(&c.maintainer, &id, &c.winner, &0u64);
 }
 
 #[test]
@@ -780,13 +804,13 @@ fn relayer_fixed_window_allows_full_cap_again_right_after_boundary() {
     let third = c.fund_with(3, UNIT, true);
 
     // The fixed window opens at 2 * DAY with a small release.
-    c.client.release(&c.relayer, &first, &c.winner);
+    c.client.release(&c.relayer, &first, &c.winner, &0u64);
     // Just before the window ends the relayer spends the rest of the cap.
     c.set_time(3 * DAY - 1);
-    c.client.release(&c.relayer, &second, &c.winner);
+    c.client.release(&c.relayer, &second, &c.winner, &0u64);
     // One second later the window resets, so the full cap is available again (#257).
     c.set_time(3 * DAY);
-    c.client.release(&c.relayer, &third, &c.winner);
+    c.client.release(&c.relayer, &third, &c.winner, &0u64);
     assert_eq!(
         c.client.relayer_remaining(&c.token),
         Some(crate::RelayerQuota {
@@ -867,7 +891,7 @@ fn arbiter_cannot_release() {
 
     assert_eq!(
         c.client
-            .try_release(&c.arbiter, &id, &c.winner)
+            .try_release(&c.arbiter, &id, &c.winner, &0u64)
             .unwrap_err()
             .unwrap(),
         Error::Unauthorized
@@ -875,4 +899,59 @@ fn arbiter_cannot_release() {
     assert_eq!(c.client.get_bounty(&id).status, Status::Open);
     assert_eq!(c.contract_bal(&c.token), contract_before);
     assert_eq!(c.bal(&c.token, &c.winner), winner_before);
+}
+
+// ── disable_relayer: one-way maintainer revocation of relayer release (#73) ──
+
+#[test]
+fn disable_relayer_is_one_way_and_blocks_future_relayer_release() {
+    let c = Ctx::new();
+    let id = c.fund(1); // relayer_allowed = true
+    assert!(c.client.get_bounty(&id).relayer_allowed);
+
+    c.client.disable_relayer(&c.maintainer, &id);
+    let expected = crate::events::RelayerDisabled { id };
+    assert_eq!(
+        c.env.events().all().events().last().unwrap(),
+        &expected.to_xdr(&c.env, &c.client.address)
+    );
+    assert!(!c.client.get_bounty(&id).relayer_allowed);
+
+    // The relayer can no longer release this bounty ...
+    assert_eq!(
+        c.client
+            .try_release(&c.relayer, &id, &c.winner, &0u64)
+            .unwrap_err()
+            .unwrap(),
+        Error::RelayerNotAllowed
+    );
+    // ... but the maintainer still can.
+    c.client.release(&c.maintainer, &id, &c.winner, &0u64);
+    assert_eq!(c.client.get_bounty(&id).status, Status::Released);
+
+    // There is no way back on: calling it again rejects once already off.
+    let other_id = c.fund(2);
+    c.client.disable_relayer(&c.maintainer, &other_id);
+    assert_eq!(
+        c.client
+            .try_disable_relayer(&c.maintainer, &other_id)
+            .unwrap_err()
+            .unwrap(),
+        Error::RelayerAlreadyDisabled
+    );
+}
+
+#[test]
+fn disable_relayer_requires_the_bounty_maintainer() {
+    let c = Ctx::new();
+    let id = c.fund(1);
+    let other_maintainer = c.second_maintainer();
+    assert_eq!(
+        c.client
+            .try_disable_relayer(&other_maintainer, &id)
+            .unwrap_err()
+            .unwrap(),
+        Error::Unauthorized
+    );
+    assert!(c.client.get_bounty(&id).relayer_allowed);
 }

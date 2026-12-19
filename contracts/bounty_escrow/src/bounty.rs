@@ -85,6 +85,7 @@ pub(crate) fn release(
     caller: Address,
     bounty_id: u64,
     winner: Address,
+    pr_number: u64,
 ) -> Result<ReleaseSettlement, Error> {
     caller.require_auth();
     let cfg = storage::get_config(&env)?;
@@ -129,6 +130,7 @@ pub(crate) fn release(
         fee,
         caller,
         deferred: !paid,
+        pr_number,
     }
     .publish(&env);
     Ok(ReleaseSettlement {
@@ -249,6 +251,67 @@ pub(crate) fn refundable_at(env: Env, bounty_id: u64) -> Result<u64, Error> {
         .deadline
         .checked_add(bounty.grace_secs)
         .ok_or(Error::Overflow)
+}
+
+/// One-way revocation of relayer-initiated release on a single bounty (#73).
+/// There is no corresponding `enable_relayer`: once off, it stays off for this bounty.
+pub(crate) fn disable_relayer(env: Env, maintainer: Address, bounty_id: u64) -> Result<(), Error> {
+    maintainer.require_auth();
+    storage::get_config(&env)?;
+    let mut b = storage::get_bounty(&env, bounty_id).ok_or(Error::BountyNotFound)?;
+    if maintainer != b.maintainer {
+        return Err(Error::Unauthorized);
+    }
+    if !b.relayer_allowed {
+        return Err(Error::RelayerAlreadyDisabled);
+    }
+    b.relayer_allowed = false;
+    storage::set_bounty(&env, &b);
+    events::RelayerDisabled { id: bounty_id }.publish(&env);
+    Ok(())
+}
+
+/// Cancels an `Open` bounty before its deadline on the joint signature of the maintainer and
+/// the arbiter (#71). Full refund, no fee; the active `(repo_id, issue)` lock is cleared by
+/// `close_bounty` exactly as it is on `refund`.
+pub(crate) fn cancel_bounty(
+    env: Env,
+    maintainer: Address,
+    arbiter: Address,
+    bounty_id: u64,
+) -> Result<RefundSettlement, Error> {
+    maintainer.require_auth();
+    arbiter.require_auth();
+    let cfg = storage::get_config(&env)?;
+    if arbiter != cfg.arbiter {
+        return Err(Error::Unauthorized);
+    }
+    let mut b = storage::get_bounty(&env, bounty_id).ok_or(Error::BountyNotFound)?;
+    if maintainer != b.maintainer {
+        return Err(Error::Unauthorized);
+    }
+    if b.status != Status::Open {
+        return Err(Error::InvalidStatus);
+    }
+    if env.ledger().timestamp() >= b.deadline {
+        return Err(Error::CancelWindowClosed);
+    }
+    close_bounty(&env, &mut b, Status::Cancelled, None);
+    let mut t = storage::get_totals(&env, &b.token);
+    t.record_refund(b.amount)?;
+    storage::set_totals(&env, &b.token, &t);
+
+    let me = env.current_contract_address();
+    let tok = token::Client::new(&env, &b.token);
+    if !matches!(tok.try_transfer(&me, &b.maintainer, &b.amount), Ok(Ok(()))) {
+        defer_maintainer(&env, bounty_id, &b.maintainer, &b.token, b.amount)?;
+    }
+    events::Cancelled {
+        id: bounty_id,
+        amount: b.amount,
+    }
+    .publish(&env);
+    Ok(RefundSettlement { amount: b.amount })
 }
 
 pub(crate) fn open_dispute(env: Env, caller: Address, bounty_id: u64) -> Result<(), Error> {

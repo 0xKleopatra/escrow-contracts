@@ -26,7 +26,7 @@ fn get_bounty_by_issue_returns_active_only() {
     assert_eq!(c.client.get_bounty_by_issue(&REPO, &7), None);
     let id = c.fund(7);
     assert_eq!(c.client.get_bounty_by_issue(&REPO, &7).unwrap().id, id);
-    c.client.release(&c.maintainer, &id, &c.winner);
+    c.client.release(&c.maintainer, &id, &c.winner, &0u64);
     assert_eq!(c.client.get_bounty_by_issue(&REPO, &7), None);
 }
 
@@ -181,7 +181,7 @@ fn rejects_second_bounty_on_same_issue() {
 fn allows_new_bounty_after_previous_is_terminal() {
     let c = Ctx::new();
     let id = c.fund(5);
-    c.client.release(&c.maintainer, &id, &c.winner);
+    c.client.release(&c.maintainer, &id, &c.winner, &0u64);
     assert_eq!(c.client.active_bounty(&REPO, &5), None);
     let id2 = c.fund(5);
     assert_eq!(id2, id + 1);
@@ -293,7 +293,7 @@ fn top_up_then_release_takes_fee_on_total() {
     let id = c.fund(1);
     c.client.top_up(&c.maintainer, &id, &(100 * UNIT));
     assert_eq!(c.client.get_bounty(&id).amount, 200 * UNIT);
-    c.client.release(&c.maintainer, &id, &c.winner);
+    c.client.release(&c.maintainer, &id, &c.winner, &0u64);
     // 3% of 200 = 6
     assert_eq!(c.bal(&c.token, &c.winner), 194 * UNIT);
     assert_eq!(c.client.get_totals(&c.token).accrued_fees, 6 * UNIT);
@@ -338,7 +338,7 @@ fn top_up_then_resolve_half_splits_total() {
 /// Releases the 100-unit bounty `id` and checks the payout: 3% fee, 97 net.
 fn assert_releases_original_amount(c: &Ctx, id: u64) {
     assert_eq!(c.client.get_bounty(&id).amount, 100 * UNIT);
-    c.client.release(&c.maintainer, &id, &c.winner);
+    c.client.release(&c.maintainer, &id, &c.winner, &0u64);
     assert_eq!(c.client.get_bounty(&id).status, Status::Released);
     assert_eq!(c.bal(&c.token, &c.winner), 97 * UNIT);
     c.assert_invariant(&c.token);
@@ -583,7 +583,7 @@ fn same_issue_in_two_repos_can_be_funded_concurrently() {
     assert_eq!(c.client.active_bounty(&42, &5), Some(id_a));
     assert_eq!(c.client.active_bounty(&43, &5), Some(id_b));
 
-    c.client.release(&c.maintainer, &id_a, &c.winner);
+    c.client.release(&c.maintainer, &id_a, &c.winner, &0u64);
     assert_eq!(c.client.active_bounty(&42, &5), None);
     assert_eq!(c.client.active_bounty(&43, &5), Some(id_b));
     assert_eq!(c.client.get_bounty(&id_b).status, Status::Open);
