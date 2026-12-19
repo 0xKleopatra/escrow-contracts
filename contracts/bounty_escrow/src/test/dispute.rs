@@ -24,7 +24,10 @@ fn admin_cannot_open_dispute_or_resolve() {
         },
     }]);
     assert_eq!(
-        c.client.try_open_dispute(&c.admin, &id).unwrap_err().unwrap(),
+        c.client
+            .try_open_dispute(&c.admin, &id)
+            .unwrap_err()
+            .unwrap(),
         Error::Unauthorized
     );
 
@@ -34,7 +37,12 @@ fn admin_cannot_open_dispute_or_resolve() {
         invoke: &MockAuthInvoke {
             contract: &c.client.address,
             fn_name: "resolve",
-            args: (c.admin.clone(), disputed_id, Some(c.winner.clone()), 10_000u32)
+            args: (
+                c.admin.clone(),
+                disputed_id,
+                Some(c.winner.clone()),
+                10_000u32,
+            )
                 .into_val(&c.env),
             sub_invokes: &[],
         },
@@ -66,7 +74,8 @@ fn set_arbiter_rotation_moves_dispute_power_mid_dispute() {
         Error::Unauthorized
     );
 
-    c.client.resolve(&new_arbiter, &id, &Some(c.winner.clone()), &10_000);
+    c.client
+        .resolve(&new_arbiter, &id, &Some(c.winner.clone()), &10_000);
     assert_eq!(c.client.get_bounty(&id).status, Status::Resolved);
 }
 
@@ -132,7 +141,7 @@ fn cannot_open_twice_or_after_close() {
         Error::InvalidStatus
     );
     let id2 = c.fund(2);
-    c.client.release(&c.maintainer, &id2, &c.winner);
+    c.client.release(&c.maintainer, &id2, &c.winner, &0u64);
     assert_eq!(
         c.client
             .try_open_dispute(&c.maintainer, &id2)

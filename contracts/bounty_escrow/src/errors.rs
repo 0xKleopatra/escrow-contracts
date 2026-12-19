@@ -24,7 +24,7 @@ pub enum Error {
     /// The calling address lacks the required role authorization or signature verification failed.
     ///
     /// Code: 3
-    /// Entry points: `release`, `release_split`, `refund`, `open_dispute`, `resolve`, `resolve_with_evidence`, `extend_deadline`, `top_up`, `claim`, and admin functions.
+    /// Entry points: `release`, `release_split`, `refund`, `open_dispute`, `resolve`, `resolve_with_evidence`, `extend_deadline`, `top_up`, `claim`, `disable_relayer`, `cancel_bounty`, and admin functions.
     /// Recovery: Prompt the user to switch their connected wallet to the authorized role account (admin, maintainer, arbiter, or winner).
     Unauthorized = 3,
 
@@ -73,14 +73,14 @@ pub enum Error {
     /// No bounty record was found matching the supplied bounty ID.
     ///
     /// Code: 10
-    /// Entry points: `release`, `release_split`, `refund`, `refundable_at`, `open_dispute`, `resolve`, `resolve_with_evidence`, `extend_deadline`, `top_up`, `expire_dispute`, `claim`, `claim_maintainer`, `get_bounty`, `get_bounty_status`, `quote_release`, `quote_release_split`, `quote_resolve`
+    /// Entry points: `release`, `release_split`, `refund`, `refundable_at`, `open_dispute`, `resolve`, `resolve_with_evidence`, `extend_deadline`, `top_up`, `expire_dispute`, `claim`, `claim_maintainer`, `get_bounty`, `get_bounty_status`, `quote_release`, `quote_release_split`, `quote_resolve`, `disable_relayer`, `cancel_bounty`
     /// Recovery: Display a 404 "Bounty Not Found" state; prompt user to verify the bounty ID.
     BountyNotFound = 10,
 
     /// Bounty is not in the required status for the requested operation.
     ///
     /// Code: 11
-    /// Entry points: `release`, `release_split`, `refund`, `open_dispute`, `resolve`, `resolve_with_evidence`, `extend_deadline`, `top_up`, `expire_dispute`, `quote_release_split`
+    /// Entry points: `release`, `release_split`, `refund`, `open_dispute`, `resolve`, `resolve_with_evidence`, `extend_deadline`, `top_up`, `expire_dispute`, `quote_release_split`, `cancel_bounty`
     /// Recovery: Refresh on-chain bounty status; disable incompatible action buttons and show a badge explaining the current status.
     InvalidStatus = 11,
 
@@ -273,4 +273,19 @@ pub enum Error {
     /// Entry points: `bump`
     /// Recovery: Split the id list into batches of at most 50 and call `bump` once per batch.
     BatchTooLarge = 38,
+
+    /// `cancel_bounty` was called at or after the bounty's deadline; only `refund` (after the
+    /// grace period) or dispute resolution can settle it from this point.
+    ///
+    /// Code: 39
+    /// Entry points: `cancel_bounty`
+    /// Recovery: Hide the cancel action once the deadline has passed; point to `refund` instead.
+    CancelWindowClosed = 39,
+
+    /// `disable_relayer` was called on a bounty that already has `relayer_allowed == false`.
+    ///
+    /// Code: 40
+    /// Entry points: `disable_relayer`
+    /// Recovery: Disable the action; relayer release is already off for this bounty.
+    RelayerAlreadyDisabled = 40,
 }
