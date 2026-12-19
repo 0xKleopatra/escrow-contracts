@@ -1,7 +1,33 @@
-use soroban_sdk::{testutils::Address as _, Address};
+use soroban_sdk::{
+    testutils::{Address as _, MockAuth, MockAuthInvoke},
+    Address, IntoVal,
+};
 
 use super::setup::*;
 use crate::{Error, Status};
+
+#[test]
+fn admin_cannot_refund() {
+    // #82: admin power is config/upgrade only; mock a real, specifically-
+    // addressed admin signature (not `mock_all_auths`' blanket pass) to prove
+    // rejection is the maintainer check, not a missing signature.
+    let c = Ctx::new();
+    let id = c.fund(1);
+    c.set_time(c.now() + 7 * DAY + GRACE);
+    c.env.mock_auths(&[MockAuth {
+        address: &c.admin,
+        invoke: &MockAuthInvoke {
+            contract: &c.client.address,
+            fn_name: "refund",
+            args: (c.admin.clone(), id).into_val(&c.env),
+            sub_invokes: &[],
+        },
+    }]);
+    assert_eq!(
+        c.client.try_refund(&c.admin, &id).unwrap_err().unwrap(),
+        Error::Unauthorized
+    );
+}
 
 #[test]
 fn rejected_before_deadline_plus_grace() {

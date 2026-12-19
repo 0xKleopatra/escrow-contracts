@@ -1,11 +1,74 @@
 use soroban_sdk::{
-    testutils::{Address as _, Events as _},
+    testutils::{Address as _, Events as _, MockAuth, MockAuthInvoke},
     token::StellarAssetClient,
-    Address, BytesN, Event,
+    Address, BytesN, Event, IntoVal,
 };
 
 use super::setup::*;
 use crate::{events::EvidenceRecorded, Error, Status};
+
+#[test]
+fn admin_cannot_open_dispute_or_resolve() {
+    // #82: admin power is config/upgrade only; mock a real, specifically-
+    // addressed admin signature (not `mock_all_auths`' blanket pass) to prove
+    // rejection is the maintainer/arbiter check, not a missing signature.
+    let c = Ctx::new();
+    let id = c.fund(1);
+    c.env.mock_auths(&[MockAuth {
+        address: &c.admin,
+        invoke: &MockAuthInvoke {
+            contract: &c.client.address,
+            fn_name: "open_dispute",
+            args: (c.admin.clone(), id).into_val(&c.env),
+            sub_invokes: &[],
+        },
+    }]);
+    assert_eq!(
+        c.client.try_open_dispute(&c.admin, &id).unwrap_err().unwrap(),
+        Error::Unauthorized
+    );
+
+    let disputed_id = disputed(&c);
+    c.env.mock_auths(&[MockAuth {
+        address: &c.admin,
+        invoke: &MockAuthInvoke {
+            contract: &c.client.address,
+            fn_name: "resolve",
+            args: (c.admin.clone(), disputed_id, Some(c.winner.clone()), 10_000u32)
+                .into_val(&c.env),
+            sub_invokes: &[],
+        },
+    }]);
+    assert_eq!(
+        c.client
+            .try_resolve(&c.admin, &disputed_id, &Some(c.winner.clone()), &10_000)
+            .unwrap_err()
+            .unwrap(),
+        Error::Unauthorized
+    );
+}
+
+#[test]
+fn set_arbiter_rotation_moves_dispute_power_mid_dispute() {
+    // #84: a dispute opened under one arbiter must be resolvable only by the
+    // arbiter configured at resolve time, not whoever was arbiter when the
+    // dispute was opened.
+    let c = Ctx::new();
+    let id = disputed(&c); // opened by the original arbiter
+    let new_arbiter = Address::generate(&c.env);
+    c.client.set_arbiter(&c.admin, &new_arbiter);
+
+    assert_eq!(
+        c.client
+            .try_resolve(&c.arbiter, &id, &Some(c.winner.clone()), &10_000)
+            .unwrap_err()
+            .unwrap(),
+        Error::Unauthorized
+    );
+
+    c.client.resolve(&new_arbiter, &id, &Some(c.winner.clone()), &10_000);
+    assert_eq!(c.client.get_bounty(&id).status, Status::Resolved);
+}
 
 #[test]
 fn maintainer_and_arbiter_can_open() {
