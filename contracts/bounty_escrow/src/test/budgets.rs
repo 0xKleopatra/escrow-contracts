@@ -1,8 +1,8 @@
 use std::{format, fs, println, string::String, vec, vec::Vec};
 
 use soroban_sdk::{
-    Address, BytesN, Env,
     testutils::{Address as _, Ledger as _},
+    Address, BytesN, Env,
 };
 
 use super::setup::*;
@@ -101,7 +101,7 @@ fn measure_release(with_fee: bool) -> Measurement {
         c.client.set_fee(&c.admin, &0);
     }
     let id = c.fund(1);
-    c.client.release(&c.maintainer, &id, &c.winner);
+    c.client.release(&c.maintainer, &id, &c.winner, &0u64);
     record(
         if with_fee {
             "release_with_fee"
@@ -252,6 +252,7 @@ fn measure_set_dispute_timeout() -> Measurement {
     record("set_dispute_timeout", &c)
 }
 
+#[cfg(feature = "direct-upgrade")]
 fn measure_upgrade() -> Measurement {
     let c = Ctx::new();
     let hash = c.env.deployer().upload_contract_wasm(WASM);
@@ -262,7 +263,8 @@ fn measure_upgrade() -> Measurement {
 fn measure_release_split() -> Measurement {
     let c = Ctx::new();
     let id = c.fund(1);
-    let shares = vec![
+    let shares = soroban_sdk::vec![
+        &c.env,
         crate::WinnerShare {
             winner: c.winner.clone(),
             share_bps: 5_000,
@@ -279,7 +281,7 @@ fn measure_release_split() -> Measurement {
 fn measure_claim() -> Measurement {
     let c = Ctx::new();
     let id = c.fund(1);
-    c.client.release(&c.maintainer, &id, &c.winner);
+    c.client.release(&c.maintainer, &id, &c.winner, &0u64);
     c.client.claim(&c.winner, &id);
     record("claim", &c)
 }
@@ -288,7 +290,7 @@ fn measure_bump() -> Measurement {
     let c = Ctx::new();
     let id1 = c.fund(1);
     let id2 = c.fund(2);
-    let ids = vec![id1, id2];
+    let ids = soroban_sdk::vec![&c.env, id1, id2];
     c.client.bump(&ids);
     record("bump", &c)
 }
@@ -296,7 +298,7 @@ fn measure_bump() -> Measurement {
 fn measure_withdraw_fees() -> Measurement {
     let c = Ctx::new();
     let id = c.fund(1);
-    c.client.release(&c.maintainer, &id, &c.winner);
+    c.client.release(&c.maintainer, &id, &c.winner, &0u64);
     c.client.withdraw_fees(&c.treasury, &c.token);
     record("withdraw_fees", &c)
 }
@@ -334,7 +336,11 @@ fn measure_cancel_upgrade() -> Measurement {
 }
 
 fn measurements() -> Vec<Measurement> {
-    vec![
+    #[allow(
+        unused_mut,
+        reason = "only pushed to when the direct-upgrade feature is enabled"
+    )]
+    let mut out = vec![
         measure_init(),
         measure_fund(),
         measure_bounty_status(),
@@ -368,8 +374,10 @@ fn measurements() -> Vec<Measurement> {
         measure_propose_upgrade(),
         measure_execute_upgrade(),
         measure_cancel_upgrade(),
-        measure_upgrade(),
-    ]
+    ];
+    #[cfg(feature = "direct-upgrade")]
+    out.push(measure_upgrade());
+    out
 }
 
 fn print_table(measurements: &[Measurement]) {

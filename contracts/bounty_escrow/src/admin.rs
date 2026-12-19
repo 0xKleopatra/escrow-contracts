@@ -256,7 +256,7 @@ pub(crate) fn unpause(env: Env, admin: Address) -> Result<(), Error> {
 pub(crate) fn set_dispute_timeout(env: Env, admin: Address, secs: u64) -> Result<(), Error> {
     require_admin(&env, &admin)?;
     if secs == 0 {
-        return Err(Error::InvalidDeadline);
+        return Err(Error::InvalidTimeout);
     }
     storage::set_dispute_timeout(&env, secs);
     changed(&env, symbol_short!("dispute"));
@@ -272,7 +272,7 @@ pub(crate) fn set_relayer_limit(
 ) -> Result<(), Error> {
     require_admin(&env, &admin)?;
     if window_secs == 0 || cap <= 0 {
-        return Err(Error::InvalidDeadline);
+        return Err(Error::InvalidLimits);
     }
     storage::set_relayer_limit(&env, &token, &RelayerLimit { window_secs, cap });
     changed(&env, symbol_short!("rlimit"));

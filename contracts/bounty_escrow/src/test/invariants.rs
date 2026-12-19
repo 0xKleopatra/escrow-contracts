@@ -1,7 +1,7 @@
 use std::{vec, vec::Vec};
 
 use proptest::prelude::*;
-use soroban_sdk::{Address, testutils::Address as _};
+use soroban_sdk::{testutils::Address as _, Address};
 
 use super::setup::*;
 use crate::Status;
@@ -99,7 +99,7 @@ proptest! {
                 Op::Release { pick, by_relayer } if !ids.is_empty() => {
                     let id = ids[pick % ids.len()];
                     let who = if by_relayer { &c.relayer } else { &c.maintainer };
-                    let _ = c.client.try_release(who, &id, &winner2);
+                    let _ = c.client.try_release(who, &id, &winner2, &0u64);
                 }
                 Op::Refund { pick } if !ids.is_empty() => {
                     let _ = c.client.try_refund(&c.maintainer, &ids[pick % ids.len()]);

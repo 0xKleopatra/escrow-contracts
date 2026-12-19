@@ -1,8 +1,8 @@
-use soroban_sdk::{Address, BytesN, contracttype};
+use soroban_sdk::{contracttype, Address, BytesN};
 
 use crate::{
-    Error,
     math::{add, sub},
+    Error,
 };
 
 #[contracttype]
@@ -13,13 +13,16 @@ pub enum Status {
     Refunded,
     Disputed,
     Resolved,
+    /// Co-signed by maintainer and arbiter via `cancel_bounty` (#71). Appended rather than
+    /// inserted so existing encoded `Status` values on-chain keep decoding to the same variant.
+    Cancelled,
 }
 
 impl Status {
     /// Returns whether the bounty has reached a final lifecycle state.
     pub const fn is_terminal(&self) -> bool {
         match self {
-            Self::Released | Self::Refunded | Self::Resolved => true,
+            Self::Released | Self::Refunded | Self::Resolved | Self::Cancelled => true,
             Self::Open | Self::Disputed => false,
         }
     }
@@ -190,7 +193,12 @@ pub struct PolicyConfig {
     pub max_duration_secs: u64,
 }
 
-/// Per-token accounting: funded == released_net + fees + refunded + held.
+/// Per-token accounting.
+///
+/// Books invariant: `funded == released_net + fees + refunded + held`.
+/// Real balance invariant: `held + ClaimableTotal(token) + accrued_fees == token.balance(contract)`.
+/// `fees` is cumulative fees accrued (including withdrawn); `accrued_fees` is the part still
+/// held in the contract and paid out by `withdraw_fees`.
 #[contracttype]
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct Totals {
