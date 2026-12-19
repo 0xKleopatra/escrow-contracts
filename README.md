@@ -66,6 +66,8 @@ and `cargo audit`, so install those two tools first. The individual targets are 
 
 > **Contract ABI change (#114):** `init` now accepts `InitParams` and `fund_bounty` accepts `FundBountyParams` as single `#[contracttype]` arguments. The old positional calls will not work against newly built Wasm. Rebuild and regenerate the TypeScript bindings using `OUTPUT_DIR=../skillescrow-app/packages/contract-client ./scripts/bindings.sh` before deploying clients. See [ABI migration](docs/CONTRACT.md#abi-change-grouped-input-structs-114).
 
+For `fund_bounty`, pass one `FundBountyParams` object in both the Stellar CLI and the generated TypeScript client. CLI JSON encodes `u64` and `i128` values as decimal strings; TypeScript bindings use `bigint` values. The equivalent calls and `Option` encoding notes are in [the ABI migration guide](docs/CONTRACT.md#abi-change-grouped-input-structs-114).
+
 ### Windows
 
 Native Windows can run `cargo` directly, but the build, deploy and smoke scripts are bash. Pick one:
