@@ -1,7 +1,81 @@
-use soroban_sdk::{testutils::Address as _, token::StellarAssetClient, Address, Vec as SVec};
+use soroban_sdk::{
+    testutils::{Address as _, Events as _, MockAuth, MockAuthInvoke},
+    token::StellarAssetClient,
+    Address, Event, IntoVal, Vec as SVec,
+};
 
 use super::setup::*;
 use crate::{Error, Status, WinnerShare};
+
+#[test]
+fn admin_cannot_release() {
+    // #82: admin power is config/upgrade only; mock a real, specifically-
+    // addressed admin signature (not `mock_all_auths`' blanket pass) to prove
+    // the rejection is the maintainer/relayer check, not a missing signature.
+    let c = Ctx::new();
+    let id = c.fund(1);
+    c.env.mock_auths(&[MockAuth {
+        address: &c.admin,
+        invoke: &MockAuthInvoke {
+            contract: &c.client.address,
+            fn_name: "release",
+            args: (c.admin.clone(), id, c.winner.clone()).into_val(&c.env),
+            sub_invokes: &[],
+        },
+    }]);
+    assert_eq!(
+        c.client.try_release(&c.admin, &id, &c.winner).unwrap_err().unwrap(),
+        Error::Unauthorized
+    );
+}
+
+#[test]
+fn set_relayer_rotation_moves_release_power() {
+    // #83: after `set_relayer`, the old relayer loses all power over bounties
+    // funded before the rotation; the new relayer gains it immediately.
+    let c = Ctx::new();
+    let id = c.fund(1); // relayer_allowed = true, funded under the old relayer
+    let new_relayer = Address::generate(&c.env);
+    c.client.set_relayer(&c.admin, &new_relayer);
+
+    assert_eq!(
+        c.client.try_release(&c.relayer, &id, &c.winner).unwrap_err().unwrap(),
+        Error::Unauthorized
+    );
+
+    c.client.release(&new_relayer, &id, &c.winner);
+    let expected = crate::events::Released {
+        id,
+        winner: c.winner.clone(),
+        net: 97 * UNIT,
+        fee: 3 * UNIT,
+        caller: new_relayer,
+        deferred: false,
+    };
+    assert_eq!(
+        c.env.events().all().events().last().unwrap(),
+        &expected.to_xdr(&c.env, &c.client.address)
+    );
+}
+
+#[test]
+fn treasury_rotation_applies_to_fees_from_bounties_released_earlier() {
+    // #85: `release` never touches treasury directly — fee accrues per-token
+    // and only reaches treasury via `withdraw_fees`, which reads `cfg.treasury`
+    // live. Rotating treasury after release but before withdrawal redirects
+    // fees already accrued under the old treasury.
+    let c = Ctx::new();
+    let id = c.fund(1);
+    c.client.release(&c.maintainer, &id, &c.winner); // fee = 3 * UNIT accrues
+
+    let new_treasury = Address::generate(&c.env);
+    c.client.set_treasury(&c.admin, &new_treasury);
+
+    let withdrawn = c.client.withdraw_fees(&c.admin, &c.token);
+    assert_eq!(withdrawn, 3 * UNIT);
+    assert_eq!(c.bal(&c.token, &new_treasury), 3 * UNIT);
+    assert_eq!(c.bal(&c.token, &c.treasury), 0);
+}
 
 fn split(c: &Ctx, shares: &[(Address, u32)]) -> SVec<WinnerShare> {
     let mut result = SVec::new(&c.env);
