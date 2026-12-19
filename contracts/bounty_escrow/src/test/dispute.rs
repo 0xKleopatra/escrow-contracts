@@ -486,6 +486,18 @@ fn dispute_opened_after_refund_window_blocks_refund_and_resolves() {
     c.assert_invariant(&c.token);
 }
 
+#[test]
+fn set_dispute_timeout_rejects_zero() {
+    let c = Ctx::new();
+    assert_eq!(
+        c.client
+            .try_set_dispute_timeout(&c.admin, &0)
+            .unwrap_err()
+            .unwrap(),
+        Error::InvalidTimeout
+    );
+}
+
 // ── set_dispute_timeout applies to disputes already open (#291) ─────────────
 
 /// `expire_dispute` reads the live timeout, not a snapshot. Changing the

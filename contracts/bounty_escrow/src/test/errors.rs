@@ -39,6 +39,8 @@ fn error_codes_are_pinned() {
     assert_eq!(Error::ContractAddressRejected as u32, 30);
     assert_eq!(Error::InvalidLimits as u32, 31);
     assert_eq!(Error::NoFeesToWithdraw as u32, 36);
+    assert_eq!(Error::InvalidTimeout as u32, 37);
+    assert_eq!(Error::BatchTooLarge as u32, 38);
 }
 
 enum ErrorReachability {
@@ -216,6 +218,16 @@ const fn reachability(err: Error) -> ErrorReachability {
             test_fn: "withdraw_fees_auth_and_sweep",
             variant: "NoFeesToWithdraw",
         },
+        Error::InvalidTimeout => ErrorReachability::Tested {
+            file: "dispute.rs",
+            test_fn: "set_dispute_timeout_rejects_zero",
+            variant: "InvalidTimeout",
+        },
+        Error::BatchTooLarge => ErrorReachability::Tested {
+            file: "ttl.rs",
+            test_fn: "keeper_bump_rejects_oversized_list",
+            variant: "BatchTooLarge",
+        },
     }
 }
 
@@ -252,6 +264,8 @@ const ALL_ERRORS: &[Error] = &[
     Error::ContractAddressRejected,
     Error::InvalidLimits,
     Error::NoFeesToWithdraw,
+    Error::InvalidTimeout,
+    Error::BatchTooLarge,
 ];
 
 #[test]

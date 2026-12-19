@@ -147,7 +147,7 @@ fn keeper_bump_rejects_oversized_list() {
     }
     assert_eq!(
         c.client.try_bump(&ids).unwrap_err().unwrap(),
-        Error::AmountTooLarge
+        Error::BatchTooLarge
     );
 }
 

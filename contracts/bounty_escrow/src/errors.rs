@@ -59,7 +59,7 @@ pub enum Error {
     /// Deadline timestamp is out of range: outside the min/max duration window, earlier than current deadline, or invalid duration configuration.
     ///
     /// Code: 8
-    /// Entry points: `init`, `fund_bounty`, `extend_deadline`, `set_durations`, `set_dispute_timeout`, `set_relayer_limit`
+    /// Entry points: `init`, `fund_bounty`, `extend_deadline`, `set_durations`
     /// Recovery: Highlight the date picker with permitted bounds (between `min_duration` and `max_duration` from current time; future-only for extensions).
     InvalidDeadline = 8,
 
@@ -168,11 +168,11 @@ pub enum Error {
     /// Recovery: Block recipient selection in dispute resolution form; remind arbiter that self or treasury awards are forbidden.
     ConflictOfInterest = 23,
 
-    /// Relayer release volume has exceeded the configured rolling rate-limit quota for the token.
+    /// Relayer release volume has exceeded the configured fixed-window rate-limit quota for the token.
     ///
     /// Code: 24
     /// Entry points: `release`, `release_split`
-    /// Recovery: Display relayer rate limit warning; advise waiting for the rolling window to reset or ask maintainer to release manually.
+    /// Recovery: Display relayer rate limit warning; advise waiting for the fixed window to reset or ask maintainer to release manually.
     RelayerLimitExceeded = 24,
 
     /// Winners list for split release is empty, exceeds 5 recipients, or contains duplicate addresses.
@@ -217,10 +217,10 @@ pub enum Error {
     /// Entry points: None (deprecated)
     ContractAddressRejected = 30,
 
-    /// Configured token limits are invalid (`min <= 0` or `max < min`).
+    /// Configured token limits are invalid (`min <= 0` or `max < min`), or a relayer limit has a zero window or a non-positive cap.
     ///
     /// Code: 31
-    /// Entry points: `set_token`
+    /// Entry points: `set_token`, `set_relayer_limit`
     /// Recovery: Validate token configuration form; ensure minimum deposit is positive and maximum deposit is greater than or equal to minimum.
     InvalidLimits = 31,
 
@@ -259,4 +259,18 @@ pub enum Error {
     /// Entry points: `withdraw_fees`
     /// Recovery: Show that no fees are available yet; retry after a release or refund accrues fees.
     NoFeesToWithdraw = 36,
+
+    /// The dispute timeout is zero. A timeout must be a positive number of seconds.
+    ///
+    /// Code: 37
+    /// Entry points: `set_dispute_timeout`
+    /// Recovery: Reject a zero timeout in the admin form and ask for a positive duration in seconds.
+    InvalidTimeout = 37,
+
+    /// The `bump` call passed more bounty ids than `MAX_BUMP_LIMIT`.
+    ///
+    /// Code: 38
+    /// Entry points: `bump`
+    /// Recovery: Split the id list into batches of at most 50 and call `bump` once per batch.
+    BatchTooLarge = 38,
 }

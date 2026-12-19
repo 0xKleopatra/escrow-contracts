@@ -249,7 +249,7 @@ Stated plainly, because an escrow contract is only as honest as its documentatio
 | Role | Power | Bound by |
 |---|---|---|
 | **Admin** | Changes config, pauses funding, and proposes contract upgrades | Upgrades wait at least `max_duration + grace`; the delay can only increase. **Must still become a multisig before mainnet.** |
-| **Relayer** | Releases bounties automatically when a PR is merged | Only opted-in bounties; optional rolling per-token release cap; maintainer releases bypass the cap |
+| **Relayer** | Releases bounties automatically when a PR is merged | Only opted-in bounties; optional fixed-window per-token release cap; maintainer releases bypass the cap |
 | **Arbiter** | Opens a dispute on any `Open` bounty and splits it | Cannot touch an undisputed bounty; splits are capped at 100% |
 | **Maintainer** | Funds, releases, refunds, disputes | Cannot pay themselves; cannot refund before `deadline + grace` |
 

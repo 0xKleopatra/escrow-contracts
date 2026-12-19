@@ -495,14 +495,14 @@ fn set_relayer_limit_rejects_zero_window_and_zero_cap() {
             .try_set_relayer_limit(&c.admin, &c.token, &0, &(100 * UNIT))
             .unwrap_err()
             .unwrap(),
-        Error::InvalidDeadline
+        Error::InvalidLimits
     );
     assert_eq!(
         c.client
             .try_set_relayer_limit(&c.admin, &c.token, &DAY, &0)
             .unwrap_err()
             .unwrap(),
-        Error::InvalidDeadline
+        Error::InvalidLimits
     );
     // No limit was stored: the relayer can still release more than any cap.
     let id = c.fund_with(1, 500 * UNIT, true);
@@ -654,6 +654,73 @@ fn relayer_limit_window_anchored_at_zero_when_ledger_time_is_small() {
     );
     c.set_time(2 * DAY);
     c.client.release(&c.relayer, &third, &c.winner);
+}
+
+#[test]
+fn release_rejects_arbiter_and_treasury_as_winner() {
+    let c = Ctx::new();
+    let id = c.fund(1);
+    assert_eq!(
+        c.client
+            .try_release(&c.maintainer, &id, &c.arbiter)
+            .unwrap_err()
+            .unwrap(),
+        Error::ConflictOfInterest
+    );
+    assert_eq!(
+        c.client
+            .try_release(&c.maintainer, &id, &c.treasury)
+            .unwrap_err()
+            .unwrap(),
+        Error::ConflictOfInterest
+    );
+    // The rejected attempts left the bounty open, so the maintainer can still release it.
+    c.client.release(&c.maintainer, &id, &c.winner);
+}
+
+#[test]
+fn release_split_rejects_arbiter_and_treasury_as_winner() {
+    let c = Ctx::new();
+    let id = c.fund(1);
+    for blocked in [c.arbiter.clone(), c.treasury.clone()] {
+        let shares = split(&c, &[(blocked, 5_000), (c.winner.clone(), 5_000)]);
+        assert_eq!(
+            c.client
+                .try_release_split(&c.maintainer, &id, &shares)
+                .unwrap_err()
+                .unwrap(),
+            Error::ConflictOfInterest
+        );
+    }
+    c.client.release(&c.maintainer, &id, &c.winner);
+}
+
+#[test]
+fn relayer_fixed_window_allows_full_cap_again_right_after_boundary() {
+    let c = Ctx::new();
+    c.set_time(2 * DAY);
+    c.client
+        .set_relayer_limit(&c.admin, &c.token, &DAY, &(100 * UNIT));
+    let first = c.fund_with(1, UNIT, true);
+    let second = c.fund_with(2, 99 * UNIT, true);
+    let third = c.fund_with(3, UNIT, true);
+
+    // The fixed window opens at 2 * DAY with a small release.
+    c.client.release(&c.relayer, &first, &c.winner);
+    // Just before the window ends the relayer spends the rest of the cap.
+    c.set_time(3 * DAY - 1);
+    c.client.release(&c.relayer, &second, &c.winner);
+    // One second later the window resets, so the full cap is available again (#257).
+    c.set_time(3 * DAY);
+    c.client.release(&c.relayer, &third, &c.winner);
+    assert_eq!(
+        c.client.relayer_remaining(&c.token),
+        Some(crate::RelayerQuota {
+            used: UNIT,
+            remaining: 99 * UNIT,
+            resets_at: 4 * DAY,
+        })
+    );
 }
 
 #[test]

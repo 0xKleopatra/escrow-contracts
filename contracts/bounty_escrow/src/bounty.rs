@@ -95,9 +95,7 @@ pub(crate) fn release(
     if authorize_release(&caller, &b, &cfg)? == ReleaseRole::Relayer {
         charge_relayer(&env, &b.token, b.amount)?;
     }
-    if winner == b.maintainer || winner == env.current_contract_address() {
-        return Err(Error::SelfPayout);
-    }
+    check_winner(&env, &cfg, &b.maintainer, &winner)?;
     let fee = fees::fee(b.amount, b.fee_bps)?;
     let net = fees::net(b.amount, b.fee_bps)?;
 
@@ -639,12 +637,11 @@ fn calculate_split(
     if winners.is_empty() || winners.len() > MAX_WINNERS {
         return Err(Error::InvalidWinners);
     }
+    let cfg = storage::get_config(env)?;
     let mut total_bps = 0u32;
     for index in 0..winners.len() {
         let entry = winners.get(index).ok_or(Error::InvalidSplit)?;
-        if entry.winner == bounty.maintainer || entry.winner == env.current_contract_address() {
-            return Err(Error::SelfPayout);
-        }
+        check_winner(env, &cfg, &bounty.maintainer, &entry.winner)?;
         total_bps = total_bps
             .checked_add(entry.share_bps)
             .ok_or(Error::Overflow)?;
@@ -714,7 +711,7 @@ pub(crate) fn quote_fee(_env: Env, amount: i128, fee_bps: u32) -> Result<(i128, 
 pub(crate) fn bump(env: Env, bounty_ids: Vec<u64>) -> Result<(), Error> {
     storage::get_config(&env)?;
     if bounty_ids.len() > MAX_BUMP_LIMIT {
-        return Err(Error::AmountTooLarge);
+        return Err(Error::BatchTooLarge);
     }
     for id in bounty_ids.iter() {
         if let Some(b) = storage::peek_bounty(&env, id) {
