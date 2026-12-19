@@ -224,7 +224,7 @@ mod tests {
 
     #[test]
     fn rejects_out_of_range_portion_bps() {
-        assert_eq!(portion(1_000_000, 10_001), Err(Error::InvalidFee));
+        assert_eq!(portion(1_000_000, 10_001), Err(Error::InvalidSplit));
     }
 
     #[test]

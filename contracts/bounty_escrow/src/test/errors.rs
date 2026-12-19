@@ -200,11 +200,11 @@ const fn reachability(err: Error) -> ErrorReachability {
         },
         Error::InvalidKey => ErrorReachability::Unreachable {
             variant: "InvalidKey",
-            reason: "repo_id == 0 / issue == 0 validation is not currently enforced; retained for ABI stability",
+            reason: "deprecated: never emitted; number reserved for ABI stability",
         },
         Error::ContractAddressRejected => ErrorReachability::Unreachable {
             variant: "ContractAddressRejected",
-            reason: "contract address rejection check is not currently emitted; retained for ABI stability",
+            reason: "deprecated: never emitted; number reserved for ABI stability",
         },
         Error::InvalidLimits => ErrorReachability::Tested {
             file: "admin.rs",

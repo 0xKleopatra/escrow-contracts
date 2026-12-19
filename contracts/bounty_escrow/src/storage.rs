@@ -1,3 +1,12 @@
+//! Storage layout and TTL policy for `bounty_escrow`.
+//!
+//! Instance entries share the contract instance TTL. Persistent entries are extended to
+//! `TTL_EXTEND_TO` (120 days) whenever they are read with refresh or written while fewer
+//! than `TTL_THRESHOLD` (30 days) remain. The permissionless `bump` keeper extends
+//! non-terminal bounties and their active lock, totals, and unclaimed single claims, plus
+//! the contract instance. See the per-key table and keeper duties in
+//! `docs/CONTRACT.md#storage-keys-and-ttl`.
+
 use soroban_sdk::{Address, Env, IntoVal, TryFromVal, Val, Vec};
 
 use crate::errors::Error;
@@ -356,13 +365,6 @@ pub fn get_claimable_total(env: &Env, token: &Address) -> i128 {
         }
         None => 0,
     }
-}
-
-pub fn peek_claimable_total(env: &Env, token: &Address) -> i128 {
-    env.storage()
-        .persistent()
-        .get(&DataKey::ClaimableTotal(token.clone()))
-        .unwrap_or(0)
 }
 
 pub fn set_claimable_total(env: &Env, token: &Address, v: i128) {

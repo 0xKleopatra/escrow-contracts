@@ -45,14 +45,14 @@ pub enum Error {
     /// The amount provided is below the token's configured minimum deposit limit (or `<= 0`).
     ///
     /// Code: 6
-    /// Entry points: `fund_bounty`, `top_up`, `set_token`
+    /// Entry points: `fund_bounty`, `top_up`, `quote_fee`, `withdraw_fees`
     /// Recovery: Prompt the user to enter an amount meeting or exceeding the minimum deposit requirement.
     AmountTooSmall = 6,
 
     /// The bounty amount or cumulative total exceeds the token's maximum deposit limit.
     ///
     /// Code: 7
-    /// Entry points: `fund_bounty`, `top_up`, `set_token`
+    /// Entry points: `fund_bounty`, `top_up`, `bump`
     /// Recovery: Prompt the user to lower the amount beneath the token's maximum deposit cap.
     AmountTooLarge = 7,
 
@@ -73,14 +73,14 @@ pub enum Error {
     /// No bounty record was found matching the supplied bounty ID.
     ///
     /// Code: 10
-    /// Entry points: `release`, `release_split`, `refund`, `refundable_at`, `open_dispute`, `resolve`, `resolve_with_evidence`, `extend_deadline`, `top_up`, `expire_dispute`, `claim`, `get_bounty`
+    /// Entry points: `release`, `release_split`, `refund`, `refundable_at`, `open_dispute`, `resolve`, `resolve_with_evidence`, `extend_deadline`, `top_up`, `expire_dispute`, `claim`, `claim_maintainer`, `get_bounty`, `get_bounty_status`, `quote_release`, `quote_release_split`, `quote_resolve`
     /// Recovery: Display a 404 "Bounty Not Found" state; prompt user to verify the bounty ID.
     BountyNotFound = 10,
 
     /// Bounty is not in the required status for the requested operation.
     ///
     /// Code: 11
-    /// Entry points: `release`, `release_split`, `refund`, `open_dispute`, `resolve`, `resolve_with_evidence`, `extend_deadline`, `top_up`, `expire_dispute`
+    /// Entry points: `release`, `release_split`, `refund`, `open_dispute`, `resolve`, `resolve_with_evidence`, `extend_deadline`, `top_up`, `expire_dispute`, `quote_release_split`
     /// Recovery: Refresh on-chain bounty status; disable incompatible action buttons and show a badge explaining the current status.
     InvalidStatus = 11,
 
@@ -94,21 +94,21 @@ pub enum Error {
     /// The recipient (winner) address matches the maintainer or the contract address.
     ///
     /// Code: 13
-    /// Entry points: `release`, `release_split`, `resolve`, `resolve_with_evidence`
+    /// Entry points: `release`, `release_split`, `resolve`, `resolve_with_evidence`, `quote_release_split`
     /// Recovery: Prompt the user to enter a valid contributor recipient address; maintainer cannot pay themselves.
     SelfPayout = 13,
 
     /// Winner share percentages do not sum to exactly 10,000 bps (100%), `winner_bps > 10_000`, or winner address is missing when percentage is positive.
     ///
     /// Code: 14
-    /// Entry points: `release_split`, `resolve`, `resolve_with_evidence`
+    /// Entry points: `release_split`, `resolve`, `resolve_with_evidence`, `quote_release_split`, `quote_resolve`
     /// Recovery: Validate split inputs in the UI; ensure shares sum to 100% and recipient address is provided.
     InvalidSplit = 14,
 
     /// Configured fee basis points exceed the maximum allowable ceiling (1,000 bps = 10%).
     ///
     /// Code: 15
-    /// Entry points: `init`, `set_fee`
+    /// Entry points: `init`, `set_fee`, `set_token`, `quote_fee`
     /// Recovery: Constrain fee input between 0% and 10% (0–1,000 bps) and alert admin if out of range.
     InvalidFee = 15,
 
@@ -150,14 +150,14 @@ pub enum Error {
     /// No deferred claim record exists for this bounty ID.
     ///
     /// Code: 21
-    /// Entry points: `claim`
+    /// Entry points: `claim`, `claim_maintainer`
     /// Recovery: Display notice that no deferred payout exists; prompt user to inspect transaction history for direct payout.
     NothingToClaim = 21,
 
     /// The deferred payout has already been claimed by the winner.
     ///
     /// Code: 22
-    /// Entry points: `claim`
+    /// Entry points: `claim`, `claim_maintainer`
     /// Recovery: Show "Already Claimed" status badge with link to the claiming transaction.
     AlreadyClaimed = 22,
 
@@ -178,7 +178,7 @@ pub enum Error {
     /// Winners list for split release is empty, exceeds 5 recipients, or contains duplicate addresses.
     ///
     /// Code: 25
-    /// Entry points: `release_split`
+    /// Entry points: `release_split`, `quote_release_split`
     /// Recovery: Validate split list UI; prompt user to provide between 1 and 5 unique recipient addresses.
     InvalidWinners = 25,
 
@@ -203,20 +203,18 @@ pub enum Error {
     /// Recovery: Validate input to enforce that timelock delay can only increase or remain the same, never decrease.
     UpgradeDelayCannotDecrease = 28,
 
-    /// Repository ID or issue number is 0.
+    /// Deprecated: never returned by the contract. The number stays reserved so clients and
+    /// the ABI keep their stable numbering.
     ///
     /// Code: 29
-    /// Entry points: `fund_bounty`
-    /// Recovery: Validate GitHub repository ID and issue number inputs; ensure positive non-zero integers.
-    /// Note: Currently unreachable in contract code; retained for ABI stability (see `test::errors::every_error_variant_is_mapped_to_a_test`).
+    /// Entry points: None (deprecated)
     InvalidKey = 29,
 
-    /// A contract address was provided where a standard user account address is required.
+    /// Deprecated: never returned by the contract. The number stays reserved so clients and
+    /// the ABI keep their stable numbering.
     ///
     /// Code: 30
-    /// Entry points: Address validation checks
-    /// Recovery: Prompt user to enter a standard Stellar account address (G...) rather than a contract address (C...).
-    /// Note: Currently unreachable in contract code; retained for ABI stability (see `test::errors::every_error_variant_is_mapped_to_a_test`).
+    /// Entry points: None (deprecated)
     ContractAddressRejected = 30,
 
     /// Configured token limits are invalid (`min <= 0` or `max < min`).

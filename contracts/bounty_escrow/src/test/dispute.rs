@@ -2,11 +2,10 @@ use soroban_sdk::{
     testutils::{Address as _, Events as _},
     token::StellarAssetClient,
     Address, BytesN, Event,
-    testutils::{Address as _, Events as _},
 };
 
 use super::setup::*;
-use crate::{Error, Status, events::EvidenceRecorded};
+use crate::{events::EvidenceRecorded, Error, Status};
 
 #[test]
 fn maintainer_and_arbiter_can_open() {
@@ -28,7 +27,7 @@ fn get_dispute_returns_record_and_expiry_for_open_and_expired_disputes() {
     let opened_at = c.now();
     let timeout = c.client.get_dispute_timeout();
     c.client.open_dispute(&c.arbiter, &id);
-    let dispute = c.client.get_dispute(&id).unwrap().unwrap();
+    let dispute = c.client.get_dispute(&id).unwrap();
     assert_eq!(dispute.0.opened_at, opened_at);
     assert_eq!(dispute.1, opened_at + timeout);
 
@@ -44,10 +43,7 @@ fn get_dispute_reports_expiry_overflow() {
     c.client.set_dispute_timeout(&c.admin, &u64::MAX);
 
     assert_eq!(
-        c.client
-            .try_get_dispute(&id)
-            .unwrap_err()
-            .unwrap(),
+        c.client.try_get_dispute(&id).unwrap_err().unwrap(),
         Error::Overflow
     );
 }

@@ -1,4 +1,4 @@
-use soroban_sdk::{Address, Vec as SVec, testutils::Address as _, token::StellarAssetClient};
+use soroban_sdk::{testutils::Address as _, token::StellarAssetClient, Address, Vec as SVec};
 
 use super::setup::*;
 use crate::{Error, Status, WinnerShare};
@@ -570,8 +570,7 @@ fn relayer_quota_views_report_usage_and_expired_windows() {
     assert_eq!(c.client.relayer_remaining(&c.token), None);
 
     let cap = 200 * UNIT;
-    c.client
-        .set_relayer_limit(&c.admin, &c.token, &DAY, &cap);
+    c.client.set_relayer_limit(&c.admin, &c.token, &DAY, &cap);
     assert_eq!(
         c.client.get_relayer_limit(&c.token),
         Some(crate::RelayerLimit {

@@ -1,4 +1,4 @@
-use soroban_sdk::{Address, testutils::Address as _, token::StellarAssetClient};
+use soroban_sdk::{testutils::Address as _, token::StellarAssetClient, Address};
 
 use super::setup::*;
 use crate::{Error, Status};
@@ -273,6 +273,16 @@ fn top_up_limit_reached_on_eleventh_top_up() {
     assert_eq!(c.client.top_ups_used(&id), 10);
     let r = c.client.try_top_up(&c.maintainer, &id, &UNIT);
     assert_eq!(r.unwrap_err().unwrap(), Error::TopUpLimitReached);
+}
+
+#[test]
+fn top_up_rejected_after_refund_window_opens() {
+    let c = Ctx::new();
+    let id = c.fund(1);
+    let b = c.client.get_bounty(&id);
+    c.set_time(b.deadline + b.grace_secs);
+    let r = c.client.try_top_up(&c.maintainer, &id, &UNIT);
+    assert_eq!(r.unwrap_err().unwrap(), Error::RefundWindowOpen);
 }
 
 // ── top_up flows into every settlement path (#296) ──────────────────────────

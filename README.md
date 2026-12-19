@@ -43,7 +43,7 @@ decides *whether a payment is allowed at all*, and that is the part you should a
 | | |
 |---|---|
 | **Deployed on testnet** | [`CCEKBPYC…ZF3J4RKN`](https://stellar.expert/explorer/testnet/contract/CCEKBPYCWKNTXIQLXJHVAF7RYGUZZ6MITA7VVJBOK5BHXUO44ELZ4F4V) |
-| **Size** | 32,783 bytes of Wasm (40 KiB CI gate), 52 entry points |
+| **Size** | 32,783 bytes of Wasm (40 KiB CI gate), 59 entry points |
 | **Tests** | 63, including a property test of the funds invariant |
 | **Built with** | Rust 1.99.1 · `soroban-sdk` 29.0.1 · target `wasm32v1-none` |
 | **Audited** | ❌ **No.** See [Before mainnet](#before-mainnet). |
@@ -179,12 +179,15 @@ Stable numbering — **never renumbered after deploy**, because clients map on t
  6 AmountTooSmall       12 DeadlineNotReached 18 TopUpLimitReached          24 RelayerLimitExceeded     30 ContractAddressRejected
 ```
 
+`29 InvalidKey` and `30 ContractAddressRejected` are deprecated and never returned; the numbers stay
+reserved for ABI stability.
+
 See [`docs/CONTRACT.md`](docs/CONTRACT.md#error-codes--client-recovery-actions) for the complete reference table detailing causes, affected entry points, and suggested client UI recovery actions for every error code.
 
 ### Events
 
 Every state change emits one, with enough data that an indexer never needs a follow-up read:
-`funded` · `released` (with `deferred`) · `released_split` · `refunded` · `disputed` · `resolved` (with `winner_deferred`) · `evidence` · `deadline_extended` · `topped_up` · `dispute_expired` · `claimed` · `initialized` · `config` · `token_set` · `token_removed` · `paused` · `unpaused` · `upgrade_proposed` · `upgrade_cancelled` · `upgraded`.
+`funded` · `released` (with `deferred`) · `released_split` · `refunded` · `disputed` · `resolved` (with `winner_deferred`) · `evidence` · `deadline_extended` · `topped_up` · `dispute_expired` · `claimed` · `initialized` · `config` · `token_set` · `token_removed` · `paused` · `unpaused` · `guardian_set` · `maintainer_deferred` · `upgrade_proposed` · `upgrade_cancelled` · `upgraded`.
 
 See [`docs/EVENTS.md`](docs/EVENTS.md) for full topic layouts, field definitions, and example JSON payloads for every event.
 
@@ -212,16 +215,20 @@ Per token, after **every** state change:
 
 ```
 funded == released_net + fees + refunded + held
-held + claimable == the contract's actual token balance
+held + claimable_total + accrued_fees == the contract's actual token balance
 ```
 
-`claimable` is the sum of winner payouts that failed to transfer and are waiting for `claim`. A deferred
-payout moves its net from `held` to `claimable`, and `claim` moves it to `released_net`. The fee is still
-paid when a payout is deferred. `released_net` does not include a deferred payout until it is claimed.
+`claimable_total` is the sum of winner payouts that failed to transfer and are waiting for `claim`.
+`accrued_fees` is the part of `fees` not yet paid out by `withdraw_fees`; `fees` stays cumulative
+(including withdrawn fees). A deferred payout moves its net from `held` to `claimable_total` without
+touching `released_net`; `claim` moves it to `released_net`. `withdraw_fees` lowers `accrued_fees` and
+the contract balance only.
 
-A property test runs random sequences of fund / release / refund / dispute / resolve across two
-tokens and asserts this after every single step — plus that the total token supply never changes and
-that the per-issue lock is held exactly while a bounty is live.
+A property test (`funds_invariant_holds`) runs random sequences of fund / top-up / release / refund /
+dispute / resolve / fee withdrawal across two tokens and asserts both equations after every single
+step — plus that the total token supply never changes and that the per-issue lock is held exactly
+while a bounty is live. See the worked example and invariant details in
+[`docs/CONTRACT.md`](docs/CONTRACT.md#accounting-invariant).
 
 ### Storage lifetime
 
@@ -229,6 +236,9 @@ Ledgers close about every 5 s — 17,280 a day. The longest a bounty can need to
 90 days (max duration) + 3 days (grace) = **93 days**. Entries are extended to **120 days** whenever
 fewer than 30 days remain, so a bounty can never expire out from under its funds. Those numbers are
 checked at compile time against the network's maximum entry TTL.
+
+See [`docs/CONTRACT.md`](docs/CONTRACT.md#storage-keys-and-ttl) for the per-key storage table, who
+bumps each entry, what expiry does, and keeper duties for disputes, claims and totals.
 
 ---
 
