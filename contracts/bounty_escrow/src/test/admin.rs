@@ -283,7 +283,7 @@ fn removing_token_blocks_funding_only() {
         relayer_allowed: true,
     });
     assert_eq!(r.unwrap_err().unwrap(), Error::TokenNotAllowed);
-    c.client.release(&c.maintainer, &id, &c.winner);
+    c.client.release(&c.maintainer, &id, &c.winner, &0u64);
     c.set_time(c.now() + 30 * DAY);
     c.client.refund(&c.maintainer, &id2);
     assert_eq!(
@@ -477,7 +477,8 @@ fn set_durations_boundaries_and_existing_bounty_isolation() {
         c.client.get_bounty(&existing_id).deadline,
         existing_deadline
     );
-    c.client.release(&c.maintainer, &existing_id, &c.winner);
+    c.client
+        .release(&c.maintainer, &existing_id, &c.winner, &0u64);
     assert_eq!(
         c.client.get_bounty(&existing_id).status,
         crate::Status::Released
@@ -630,7 +631,7 @@ fn upgrade_swaps_the_code_and_keeps_state() {
     assert_eq!(c.client.get_bounty(&open_id).status, Status::Open);
     assert_eq!(c.client.get_bounty(&disputed_id).status, Status::Disputed);
     assert_eq!(c.client.get_config().admin, c.admin);
-    c.client.release(&c.maintainer, &open_id, &c.winner);
+    c.client.release(&c.maintainer, &open_id, &c.winner, &0u64);
     c.client
         .resolve(&c.arbiter, &disputed_id, &Some(c.winner.clone()), &10_000);
     assert_eq!(c.client.get_bounty(&open_id).status, Status::Released);
@@ -756,7 +757,7 @@ fn totals_and_token_views_are_pure_for_unseen_and_removed_tokens() {
 fn withdraw_fees_auth_and_sweep() {
     let c = Ctx::new();
     let id = c.fund(1);
-    c.client.release(&c.maintainer, &id, &c.winner);
+    c.client.release(&c.maintainer, &id, &c.winner, &0u64);
     assert_eq!(c.client.get_totals(&c.token).accrued_fees, 3 * UNIT);
 
     // Random address cannot withdraw fees
@@ -787,7 +788,7 @@ fn withdraw_fees_auth_and_sweep() {
 
     // Fund and release another to test treasury withdrawal
     let id2 = c.fund(2);
-    c.client.release(&c.maintainer, &id2, &c.winner);
+    c.client.release(&c.maintainer, &id2, &c.winner, &0u64);
     assert_eq!(c.client.get_totals(&c.token).accrued_fees, 3 * UNIT);
 
     // Treasury can withdraw
@@ -801,11 +802,11 @@ fn withdraw_fees_auth_and_sweep() {
 fn withdrawing_fees_preserves_deferred_winner_credit() {
     let c = Ctx::new();
     let normal = c.fund(1);
-    c.client.release(&c.maintainer, &normal, &c.winner);
+    c.client.release(&c.maintainer, &normal, &c.winner, &0u64);
 
     let deferred = c.fund(2);
     StellarAssetClient::new(&c.env, &c.token).set_authorized(&c.winner, &false);
-    let settlement = c.client.release(&c.maintainer, &deferred, &c.winner);
+    let settlement = c.client.release(&c.maintainer, &deferred, &c.winner, &0u64);
     assert!(settlement.deferred);
     assert_eq!(c.client.claimable_total(&c.token), 97 * UNIT);
     assert_eq!(c.client.get_totals(&c.token).accrued_fees, 6 * UNIT);
@@ -928,7 +929,10 @@ fn all_state_changing_entry_points_before_init_return_not_initialized() {
             .unwrap_err()
             .unwrap(),
         ),
-        ("release", cl.try_release(&a, &1, &b).unwrap_err().unwrap()),
+        (
+            "release",
+            cl.try_release(&a, &1, &b, &0u64).unwrap_err().unwrap(),
+        ),
         (
             "release_split",
             cl.try_release_split(&a, &1, &winners).unwrap_err().unwrap(),

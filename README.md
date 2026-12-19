@@ -43,7 +43,7 @@ decides *whether a payment is allowed at all*, and that is the part you should a
 | | |
 |---|---|
 | **Deployed on testnet** | [`CCEKBPYC…ZF3J4RKN`](https://stellar.expert/explorer/testnet/contract/CCEKBPYCWKNTXIQLXJHVAF7RYGUZZ6MITA7VVJBOK5BHXUO44ELZ4F4V) |
-| **Size** | 32,783 bytes of Wasm (40 KiB CI gate), 59 entry points |
+| **Size** | 32,783 bytes of Wasm (40 KiB CI gate), 61 entry points |
 | **Tests** | 63, including a property test of the funds invariant |
 | **Built with** | Rust 1.99.1 · `soroban-sdk` 29.0.1 · target `wasm32v1-none` |
 | **Audited** | ❌ **No.** See [Before mainnet](#before-mainnet). |
@@ -126,6 +126,10 @@ has always used. The effective values are printed before the deploy transaction 
 | `TOKEN_MAX` | `5000000000` | Maximum funding amount per token, in stroops (500 USDC at 7 decimals). Applied to USDC if set, and to native XLM. |
 
 Example: `FEE_BPS=500 GRACE_SECS=86400 ./scripts/deploy-testnet.sh`
+
+See [docs/PARAMETERS.md](docs/PARAMETERS.md) for the rationale behind every one of these
+defaults, the compile-time constants they interact with, and which of those constants are
+enforced by a build-time assertion.
 
 `deploy-mainnet.sh` refuses to run without `--i-have-human-approval` *and* a typed confirmation.
 

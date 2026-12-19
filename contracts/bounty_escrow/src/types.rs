@@ -13,13 +13,16 @@ pub enum Status {
     Refunded,
     Disputed,
     Resolved,
+    /// Co-signed by maintainer and arbiter via `cancel_bounty` (#71). Appended rather than
+    /// inserted so existing encoded `Status` values on-chain keep decoding to the same variant.
+    Cancelled,
 }
 
 impl Status {
     /// Returns whether the bounty has reached a final lifecycle state.
     pub const fn is_terminal(&self) -> bool {
         match self {
-            Self::Released | Self::Refunded | Self::Resolved => true,
+            Self::Released | Self::Refunded | Self::Resolved | Self::Cancelled => true,
             Self::Open | Self::Disputed => false,
         }
     }

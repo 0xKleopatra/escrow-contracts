@@ -101,7 +101,7 @@ fn measure_release(with_fee: bool) -> Measurement {
         c.client.set_fee(&c.admin, &0);
     }
     let id = c.fund(1);
-    c.client.release(&c.maintainer, &id, &c.winner);
+    c.client.release(&c.maintainer, &id, &c.winner, &0u64);
     record(
         if with_fee {
             "release_with_fee"
@@ -281,7 +281,7 @@ fn measure_release_split() -> Measurement {
 fn measure_claim() -> Measurement {
     let c = Ctx::new();
     let id = c.fund(1);
-    c.client.release(&c.maintainer, &id, &c.winner);
+    c.client.release(&c.maintainer, &id, &c.winner, &0u64);
     c.client.claim(&c.winner, &id);
     record("claim", &c)
 }
@@ -298,7 +298,7 @@ fn measure_bump() -> Measurement {
 fn measure_withdraw_fees() -> Measurement {
     let c = Ctx::new();
     let id = c.fund(1);
-    c.client.release(&c.maintainer, &id, &c.winner);
+    c.client.release(&c.maintainer, &id, &c.winner, &0u64);
     c.client.withdraw_fees(&c.treasury, &c.token);
     record("withdraw_fees", &c)
 }

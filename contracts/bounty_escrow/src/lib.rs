@@ -227,6 +227,7 @@ impl BountyEscrow {
     /// - If called by relayer: bounty must have `relayer_allowed == true` and transfer must not exceed the fixed-window relayer rate cap.
     /// - `winner` cannot be the maintainer or the contract address (`SelfPayout`), nor the arbiter or treasury (`ConflictOfInterest`).
     /// - If the token transfer to `winner` fails (e.g. no trustline), payout is deferred to `claim` instead of reverting.
+    /// - `pr_number` is recorded as-is and emitted on the `Released` event (#70); it is not validated against GitHub.
     ///
     /// # Errors
     /// - `Error::NotInitialized`: Contract has not been initialized.
@@ -243,8 +244,9 @@ impl BountyEscrow {
         caller: Address,
         bounty_id: u64,
         winner: Address,
+        pr_number: u64,
     ) -> Result<ReleaseSettlement, Error> {
-        bounty::release(env, caller, bounty_id, winner)
+        bounty::release(env, caller, bounty_id, winner, pr_number)
     }
 
     /// Releases an open bounty divided among multiple winners according to basis-point shares.
@@ -305,6 +307,50 @@ impl BountyEscrow {
         bounty_id: u64,
     ) -> Result<RefundSettlement, Error> {
         bounty::refund(env, maintainer, bounty_id)
+    }
+
+    /// One-way revocation of relayer-initiated release on a single bounty (#73).
+    ///
+    /// # Caller
+    /// Requires authorization from `maintainer`.
+    ///
+    /// # Checks
+    /// - Caller must be the bounty's maintainer.
+    /// - `relayer_allowed` must currently be `true` on this bounty.
+    /// - Cannot be re-enabled: there is no corresponding `enable_relayer`.
+    ///
+    /// # Errors
+    /// - `Error::NotInitialized`: Contract has not been initialized.
+    /// - `Error::BountyNotFound`: Bounty does not exist.
+    /// - `Error::Unauthorized`: Caller is not the bounty maintainer.
+    /// - `Error::RelayerAlreadyDisabled`: `relayer_allowed` is already `false` on this bounty.
+    pub fn disable_relayer(env: Env, maintainer: Address, bounty_id: u64) -> Result<(), Error> {
+        bounty::disable_relayer(env, maintainer, bounty_id)
+    }
+
+    /// Cancels an open bounty before its deadline and refunds the maintainer in full, with no fee (#71).
+    ///
+    /// # Caller
+    /// Requires dual authorization: both `maintainer` and `arbiter` must sign.
+    ///
+    /// # Checks
+    /// - `maintainer` must match the bounty's maintainer and `arbiter` must match the configured arbiter.
+    /// - Bounty status must be `Status::Open`.
+    /// - Current ledger timestamp must be strictly before the bounty's `deadline`.
+    ///
+    /// # Errors
+    /// - `Error::NotInitialized`: Contract has not been initialized.
+    /// - `Error::BountyNotFound`: Bounty does not exist.
+    /// - `Error::Unauthorized`: `maintainer` or `arbiter` does not match the bounty/config record.
+    /// - `Error::InvalidStatus`: Bounty status is not `Status::Open`.
+    /// - `Error::CancelWindowClosed`: Current time is at or after the bounty's `deadline`.
+    pub fn cancel_bounty(
+        env: Env,
+        maintainer: Address,
+        arbiter: Address,
+        bounty_id: u64,
+    ) -> Result<RefundSettlement, Error> {
+        bounty::cancel_bounty(env, maintainer, arbiter, bounty_id)
     }
 
     /// Returns the exact ledger timestamp at which a bounty becomes eligible for `refund`.
