@@ -15,8 +15,8 @@ extern crate std;
 mod test;
 
 use soroban_sdk::{
-    Address, BytesN, ContractExecutable, Env, Symbol, Vec, contract, contractimpl, symbol_short,
-    token,
+    contract, contractimpl, symbol_short, token, Address, BytesN, ContractExecutable, Env, Symbol,
+    Vec,
 };
 
 pub use errors::Error;
@@ -121,7 +121,25 @@ fn close_bounty(env: &Env, bounty: &mut Bounty, status: Status, winner: Option<A
     storage::clear_active(env, bounty.repo_id, bounty.issue);
 }
 
-/// Charges `amount` against the relayer's rolling cap for `token`.
+/// Rejects a payout winner that a release or resolution may never pay: the maintainer or the
+/// contract itself (`SelfPayout`), or the arbiter or the treasury (`ConflictOfInterest`).
+/// `release`, `release_split` and `settle` all share this check.
+fn check_winner(
+    env: &Env,
+    cfg: &types::Config,
+    maintainer: &Address,
+    winner: &Address,
+) -> Result<(), Error> {
+    if winner == maintainer || *winner == env.current_contract_address() {
+        return Err(Error::SelfPayout);
+    }
+    if *winner == cfg.arbiter || *winner == cfg.treasury {
+        return Err(Error::ConflictOfInterest);
+    }
+    Ok(())
+}
+
+/// Charges `amount` against the relayer's fixed-window cap for `token`.
 ///
 /// Windows are fixed, not sliding: a new window starts (anchored at `now`)
 /// only once `now >= window_start + window_secs`. Usage defaults to
@@ -130,6 +148,10 @@ fn close_bounty(env: &Env, bounty: &mut Bounty, status: Status, winner: Option<A
 /// is shorter than a full window. This only ever makes the cap reset sooner,
 /// never lets more than `cap` through within one window, and is covered by
 /// `relayer_limit_window_anchored_at_zero_when_ledger_time_is_small` (#299).
+///
+/// The cap bounds each window, not any `window_secs` span. A relayer can spend `cap` in the last
+/// moments of one window and `cap` again at the first moment of the next, so up to `2 * cap` can
+/// leave within a short interval around a boundary (#257).
 fn charge_relayer(env: &Env, token: &Address, amount: i128) -> Result<(), Error> {
     let Some(limit) = storage::get_relayer_limit(env, token) else {
         return Ok(());
@@ -202,9 +224,10 @@ impl BountyEscrow {
     ///
     /// # Checks
     /// - Bounty status must be `Status::Open`.
-    /// - If called by relayer: bounty must have `relayer_allowed == true` and transfer must not exceed rolling relayer rate cap.
-    /// - `winner` cannot be the maintainer or the contract address (`SelfPayout`).
+    /// - If called by relayer: bounty must have `relayer_allowed == true` and transfer must not exceed the fixed-window relayer rate cap.
+    /// - `winner` cannot be the maintainer or the contract address (`SelfPayout`), nor the arbiter or treasury (`ConflictOfInterest`).
     /// - If the token transfer to `winner` fails (e.g. no trustline), payout is deferred to `claim` instead of reverting.
+    /// - `pr_number` is recorded as-is and emitted on the `Released` event (#70); it is not validated against GitHub.
     ///
     /// # Errors
     /// - `Error::NotInitialized`: Contract has not been initialized.
@@ -212,16 +235,18 @@ impl BountyEscrow {
     /// - `Error::InvalidStatus`: Bounty status is not `Status::Open`.
     /// - `Error::Unauthorized`: Caller is not maintainer or authorized relayer.
     /// - `Error::RelayerNotAllowed`: Called by relayer, but maintainer opted out of relayer release.
-    /// - `Error::RelayerLimitExceeded`: Relayer release amount exceeds rolling per-token quota.
+    /// - `Error::RelayerLimitExceeded`: Relayer release amount exceeds the fixed-window per-token quota.
     /// - `Error::SelfPayout`: Winner is the maintainer or the contract itself.
+    /// - `Error::ConflictOfInterest`: Winner is the arbiter or the treasury.
     /// - `Error::Overflow`: Arithmetic overflow calculating fee, net, or balance totals.
     pub fn release(
         env: Env,
         caller: Address,
         bounty_id: u64,
         winner: Address,
+        pr_number: u64,
     ) -> Result<ReleaseSettlement, Error> {
-        bounty::release(env, caller, bounty_id, winner)
+        bounty::release(env, caller, bounty_id, winner, pr_number)
     }
 
     /// Releases an open bounty divided among multiple winners according to basis-point shares.
@@ -233,9 +258,9 @@ impl BountyEscrow {
     /// # Checks
     /// - Bounty status must be `Status::Open`.
     /// - `winners` must contain between 1 and 5 unique winner addresses.
-    /// - No winner address may be the maintainer or the contract address (`SelfPayout`).
+    /// - No winner address may be the maintainer or the contract address (`SelfPayout`), nor the arbiter or treasury (`ConflictOfInterest`).
     /// - Winner shares must sum to exactly 10,000 bps (100%).
-    /// - If called by relayer: checks relayer authorization and rolling rate cap.
+    /// - If called by relayer: checks relayer authorization and the fixed-window rate cap.
     /// - Integer rounding dust from division is allocated to the first winner.
     ///
     /// # Errors
@@ -245,8 +270,9 @@ impl BountyEscrow {
     /// - `Error::InvalidWinners`: `winners` list is empty, exceeds 5 entries, or has duplicates.
     /// - `Error::Unauthorized`: Caller is neither the maintainer nor authorized relayer.
     /// - `Error::RelayerNotAllowed`: Called by relayer on a bounty without relayer permissions.
-    /// - `Error::RelayerLimitExceeded`: Relayer release volume exceeds rolling cap.
+    /// - `Error::RelayerLimitExceeded`: Relayer release volume exceeds the fixed-window cap.
     /// - `Error::SelfPayout`: Any winner is the maintainer or the contract address.
+    /// - `Error::ConflictOfInterest`: Any winner is the arbiter or the treasury.
     /// - `Error::InvalidSplit`: Total basis points do not equal 10,000.
     /// - `Error::Overflow`: Arithmetic overflow calculating payouts or totals.
     pub fn release_split(
@@ -281,6 +307,50 @@ impl BountyEscrow {
         bounty_id: u64,
     ) -> Result<RefundSettlement, Error> {
         bounty::refund(env, maintainer, bounty_id)
+    }
+
+    /// One-way revocation of relayer-initiated release on a single bounty (#73).
+    ///
+    /// # Caller
+    /// Requires authorization from `maintainer`.
+    ///
+    /// # Checks
+    /// - Caller must be the bounty's maintainer.
+    /// - `relayer_allowed` must currently be `true` on this bounty.
+    /// - Cannot be re-enabled: there is no corresponding `enable_relayer`.
+    ///
+    /// # Errors
+    /// - `Error::NotInitialized`: Contract has not been initialized.
+    /// - `Error::BountyNotFound`: Bounty does not exist.
+    /// - `Error::Unauthorized`: Caller is not the bounty maintainer.
+    /// - `Error::RelayerAlreadyDisabled`: `relayer_allowed` is already `false` on this bounty.
+    pub fn disable_relayer(env: Env, maintainer: Address, bounty_id: u64) -> Result<(), Error> {
+        bounty::disable_relayer(env, maintainer, bounty_id)
+    }
+
+    /// Cancels an open bounty before its deadline and refunds the maintainer in full, with no fee (#71).
+    ///
+    /// # Caller
+    /// Requires dual authorization: both `maintainer` and `arbiter` must sign.
+    ///
+    /// # Checks
+    /// - `maintainer` must match the bounty's maintainer and `arbiter` must match the configured arbiter.
+    /// - Bounty status must be `Status::Open`.
+    /// - Current ledger timestamp must be strictly before the bounty's `deadline`.
+    ///
+    /// # Errors
+    /// - `Error::NotInitialized`: Contract has not been initialized.
+    /// - `Error::BountyNotFound`: Bounty does not exist.
+    /// - `Error::Unauthorized`: `maintainer` or `arbiter` does not match the bounty/config record.
+    /// - `Error::InvalidStatus`: Bounty status is not `Status::Open`.
+    /// - `Error::CancelWindowClosed`: Current time is at or after the bounty's `deadline`.
+    pub fn cancel_bounty(
+        env: Env,
+        maintainer: Address,
+        arbiter: Address,
+        bounty_id: u64,
+    ) -> Result<RefundSettlement, Error> {
+        bounty::cancel_bounty(env, maintainer, arbiter, bounty_id)
     }
 
     /// Returns the exact ledger timestamp at which a bounty becomes eligible for `refund`.
@@ -546,6 +616,12 @@ impl BountyEscrow {
     }
 
     /// Returns only bounty status and winner without extending the bounty-state TTL.
+    ///
+    /// # Caller
+    /// Read-only query; requires no authentication.
+    ///
+    /// # Errors
+    /// - `Error::BountyNotFound`: Bounty does not exist in storage.
     pub fn get_bounty_status(env: Env, id: u64) -> Result<(Status, Option<Address>), Error> {
         bounty::get_bounty_status(env, id)
     }
@@ -583,7 +659,7 @@ impl BountyEscrow {
         bounty::get_config(env)
     }
 
-    /// Returns the cumulative token accounting metrics (funded, released_net, fees, refunded, held).
+    /// Returns the cumulative token accounting metrics (`funded`, `released_net`, `fees`, `refunded`, `held`, `accrued_fees`).
     ///
     /// # Caller
     /// Read-only query; requires no authentication.
@@ -598,6 +674,8 @@ impl BountyEscrow {
     }
 
     /// Returns the contract's actual token balance and its expected accounted balance.
+    /// `expected = held + claimable_total + accrued_fees`; see the accounting invariant in
+    /// `docs/CONTRACT.md`.
     pub fn token_balance(env: Env, token: Address) -> Result<(i128, i128), Error> {
         bounty::token_balance(env, token)
     }
@@ -620,6 +698,13 @@ impl BountyEscrow {
 
     /// Adds or updates deposit limits for an accepted token contract address.
     ///
+    /// # Arguments
+    /// - `admin`: the configured contract admin; must authorize the call.
+    /// - `token`: token contract address to allowlist or update.
+    /// - `min`: minimum funding and top-up amount; must be strictly positive.
+    /// - `max`: maximum funding and top-up amount; must be greater than or equal to `min`.
+    /// - `fee_bps`: optional per-token fee override in basis points (`None` uses the global `fee_bps`); must not exceed `MAX_FEE_BPS` (1,000 bps = 10%).
+    ///
     /// # Caller
     /// Requires authorization from `admin`.
     ///
@@ -627,12 +712,13 @@ impl BountyEscrow {
     /// - Caller must be the configured contract admin.
     /// - `min` must be strictly positive (`min > 0`).
     /// - `max` must be greater than or equal to `min`.
+    /// - `fee_bps`, when `Some`, must not exceed `MAX_FEE_BPS` (1,000 bps = 10%).
     ///
     /// # Errors
     /// - `Error::NotInitialized`: Contract has not been initialized.
     /// - `Error::Unauthorized`: Caller is not the admin.
-    /// - `Error::AmountTooSmall`: `min <= 0`.
-    /// - `Error::AmountTooLarge`: `max < min`.
+    /// - `Error::InvalidFee`: `fee_bps` is `Some(f)` with `f > 1000`.
+    /// - `Error::InvalidLimits`: `min <= 0` or `max < min`.
     pub fn set_token(
         env: Env,
         admin: Address,
@@ -831,7 +917,7 @@ impl BountyEscrow {
     /// # Errors
     /// - `Error::NotInitialized`: Contract has not been initialized.
     /// - `Error::Unauthorized`: Caller is not the admin.
-    /// - `Error::InvalidDeadline`: `secs == 0`.
+    /// - `Error::InvalidTimeout`: `secs == 0`.
     pub fn set_dispute_timeout(env: Env, admin: Address, secs: u64) -> Result<(), Error> {
         admin::set_dispute_timeout(env, admin, secs)
     }
@@ -861,14 +947,11 @@ impl BountyEscrow {
     /// # Errors
     /// - `None`: No dispute record exists for this bounty.
     /// - `Error::Overflow`: The expiry timestamp cannot be represented as a `u64`.
-    pub fn get_dispute(
-        env: Env,
-        bounty_id: u64,
-    ) -> Result<Option<(DisputeRecord, u64)>, Error> {
+    pub fn get_dispute(env: Env, bounty_id: u64) -> Result<Option<(DisputeRecord, u64)>, Error> {
         bounty::get_dispute(env, bounty_id)
     }
 
-    /// Configures a rolling rate-limit window and maximum release cap for automated relayer payouts of a token.
+    /// Configures a fixed-window rate limit and maximum release cap for automated relayer payouts of a token.
     ///
     /// # Caller
     /// Requires authorization from `admin`.
@@ -881,7 +964,7 @@ impl BountyEscrow {
     /// # Errors
     /// - `Error::NotInitialized`: Contract has not been initialized.
     /// - `Error::Unauthorized`: Caller is not the admin.
-    /// - `Error::InvalidDeadline`: `window_secs == 0` or `cap <= 0`.
+    /// - `Error::InvalidLimits`: `window_secs == 0` or `cap <= 0`.
     pub fn set_relayer_limit(
         env: Env,
         admin: Address,
@@ -892,7 +975,7 @@ impl BountyEscrow {
         admin::set_relayer_limit(env, admin, token, window_secs, cap)
     }
 
-    /// Removes the rolling relayer limit for a token and clears its usage window.
+    /// Removes the fixed-window relayer limit for a token and clears its usage window.
     ///
     /// # Caller
     /// Requires authorization from `admin`.
@@ -909,7 +992,7 @@ impl BountyEscrow {
         admin::remove_relayer_limit(env, admin, token)
     }
 
-    /// Returns the configured rolling-window limit for a token, if one is set.
+    /// Returns the configured fixed-window limit for a token, if one is set.
     ///
     /// # Caller
     /// Read-only query; requires no authentication and does not extend storage TTL.
@@ -947,6 +1030,7 @@ impl BountyEscrow {
     /// - `Error::NotInitialized`: Contract has not been initialized.
     /// - `Error::Unauthorized`: Caller is not the admin.
     /// - `Error::UpgradeDelayCannotDecrease`: `delay_secs` is smaller than the current delay.
+    /// - `Error::Overflow`: The derived upgrade window cannot be represented as a `u64`.
     pub fn set_upgrade_delay(env: Env, admin: Address, delay_secs: u64) -> Result<(), Error> {
         admin::set_upgrade_delay(env, admin, delay_secs)
     }
@@ -1021,16 +1105,33 @@ impl BountyEscrow {
 
     /// Moves the accrued protocol fees of `token` to the treasury. Callable by the
     /// treasury or the admin. Returns the amount transferred.
+    ///
+    /// # Errors
+    /// - `Error::NotInitialized`: Contract has not been initialized.
+    /// - `Error::Unauthorized`: `caller` is neither the admin nor the treasury.
+    /// - `Error::AmountTooSmall`: No fees have accrued for `token`.
     pub fn withdraw_fees(env: Env, caller: Address, token: Address) -> Result<i128, Error> {
         admin::withdraw_fees(env, caller, token)
     }
 
-    /// Read-only fee preview for release using the bounty's snapshotted fee_bps.
+    /// Read-only fee preview for release using the snapshotted `fee_bps` of bounty `bounty_id`.
+    ///
+    /// # Errors
+    /// - `Error::BountyNotFound`: Bounty does not exist.
+    /// - `Error::Overflow`: Fee math overflowed.
     pub fn quote_release(env: Env, bounty_id: u64) -> Result<(i128, i128), Error> {
         bounty::quote_release(env, bounty_id)
     }
 
-    /// Read-only fee and per-winner payout preview for a split release.
+    /// Read-only fee and per-winner payout preview for a split release of `bounty_id` among `winners`.
+    ///
+    /// # Errors
+    /// - `Error::BountyNotFound`: Bounty does not exist.
+    /// - `Error::InvalidStatus`: Bounty status is not `Status::Open`.
+    /// - `Error::InvalidWinners`: `winners` list is empty, exceeds 5 entries, or has duplicates.
+    /// - `Error::InvalidSplit`: Total basis points do not equal 10,000.
+    /// - `Error::SelfPayout`: Any winner is the maintainer or the contract address.
+    /// - `Error::Overflow`: Fee or payout math overflowed.
     pub fn quote_release_split(
         env: Env,
         bounty_id: u64,
@@ -1039,7 +1140,12 @@ impl BountyEscrow {
         bounty::quote_release_split(env, bounty_id, winners)
     }
 
-    /// Read-only fee and split preview for resolve using the bounty's snapshotted fee_bps.
+    /// Read-only fee and split preview for resolve using the snapshotted `fee_bps` of `bounty_id` and `winner_bps`.
+    ///
+    /// # Errors
+    /// - `Error::BountyNotFound`: Bounty does not exist.
+    /// - `Error::InvalidSplit`: `winner_bps > 10_000`.
+    /// - `Error::Overflow`: Fee or split math overflowed.
     pub fn quote_resolve(
         env: Env,
         bounty_id: u64,
@@ -1048,12 +1154,21 @@ impl BountyEscrow {
         bounty::quote_resolve(env, bounty_id, winner_bps)
     }
 
-    /// Read-only fee preview for pre-funding calculations.
+    /// Read-only fee preview for pre-funding calculations on `amount` at `fee_bps`.
+    ///
+    /// # Errors
+    /// - `Error::AmountTooSmall`: `amount < 0`.
+    /// - `Error::InvalidFee`: `fee_bps > 1000`.
+    /// - `Error::Overflow`: Fee math overflowed.
     pub fn quote_fee(_env: Env, amount: i128, fee_bps: u32) -> Result<(i128, i128), Error> {
         bounty::quote_fee(_env, amount, fee_bps)
     }
 
     /// Permissionless keeper bump that extends TTLs of non-terminal bounties and their active locks/totals.
+    ///
+    /// # Errors
+    /// - `Error::NotInitialized`: Contract has not been initialized.
+    /// - `Error::BatchTooLarge`: `bounty_ids` holds more than `MAX_BUMP_LIMIT` entries.
     pub fn bump(env: Env, bounty_ids: Vec<u64>) -> Result<(), Error> {
         bounty::bump(env, bounty_ids)
     }
@@ -1064,6 +1179,10 @@ impl BountyEscrow {
     }
 
     /// Returns the active upgrade timelock delay in seconds, using the same fallback as `propose_upgrade`.
+    ///
+    /// # Errors
+    /// - `Error::NotInitialized`: Contract has not been initialized.
+    /// - `Error::Overflow`: The fallback window cannot be represented as a `u64`.
     pub fn upgrade_delay(env: Env) -> Result<u64, Error> {
         admin::upgrade_delay(env)
     }
@@ -1106,13 +1225,7 @@ fn settle(
     if winner_bps > 0 {
         match &winner {
             None => return Err(Error::InvalidSplit),
-            Some(w) if *w == b.maintainer || *w == env.current_contract_address() => {
-                return Err(Error::SelfPayout);
-            }
-            Some(w) if *w == cfg.arbiter || *w == cfg.treasury => {
-                return Err(Error::ConflictOfInterest);
-            }
-            Some(_) => {}
+            Some(w) => check_winner(env, &cfg, &b.maintainer, w)?,
         }
         fee = fees::fee(portion, b.fee_bps)?;
         winner_net = sub(portion, fee)?;

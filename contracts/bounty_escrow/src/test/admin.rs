@@ -1,9 +1,9 @@
-use std::vec::Vec;
+use std::{vec, vec::Vec};
 
 use soroban_sdk::{
-    Address, BytesN,
     testutils::{Address as _, Events as _},
     token::StellarAssetClient,
+    Address, BytesN,
 };
 
 use super::setup::*;
@@ -283,7 +283,7 @@ fn removing_token_blocks_funding_only() {
         relayer_allowed: true,
     });
     assert_eq!(r.unwrap_err().unwrap(), Error::TokenNotAllowed);
-    c.client.release(&c.maintainer, &id, &c.winner);
+    c.client.release(&c.maintainer, &id, &c.winner, &0u64);
     c.set_time(c.now() + 30 * DAY);
     c.client.refund(&c.maintainer, &id2);
     assert_eq!(
@@ -477,7 +477,8 @@ fn set_durations_boundaries_and_existing_bounty_isolation() {
         c.client.get_bounty(&existing_id).deadline,
         existing_deadline
     );
-    c.client.release(&c.maintainer, &existing_id, &c.winner);
+    c.client
+        .release(&c.maintainer, &existing_id, &c.winner, &0u64);
     assert_eq!(
         c.client.get_bounty(&existing_id).status,
         crate::Status::Released
@@ -630,12 +631,25 @@ fn upgrade_swaps_the_code_and_keeps_state() {
     assert_eq!(c.client.get_bounty(&open_id).status, Status::Open);
     assert_eq!(c.client.get_bounty(&disputed_id).status, Status::Disputed);
     assert_eq!(c.client.get_config().admin, c.admin);
-    c.client.release(&c.maintainer, &open_id, &c.winner);
+    c.client.release(&c.maintainer, &open_id, &c.winner, &0u64);
     c.client
         .resolve(&c.arbiter, &disputed_id, &Some(c.winner.clone()), &10_000);
     assert_eq!(c.client.get_bounty(&open_id).status, Status::Released);
     assert_eq!(c.client.get_bounty(&disputed_id).status, Status::Resolved);
     c.assert_invariant(&c.token);
+}
+
+#[test]
+fn upgrade_expired_after_execution_window() {
+    let c = Ctx::new();
+    let hash = BytesN::from_array(&c.env, &[3; 32]);
+    c.client.propose_upgrade(&c.admin, &hash);
+    let delay = c.client.upgrade_delay();
+    c.set_time(c.now() + delay * 2);
+    assert_eq!(
+        c.client.try_execute_upgrade(&c.admin).unwrap_err().unwrap(),
+        Error::UpgradeExpired
+    );
 }
 
 #[test]
@@ -652,7 +666,13 @@ fn upgrade_can_be_replaced_cancelled_and_delay_only_increased() {
     let first = BytesN::from_array(&c.env, &[1; 32]);
     let second = BytesN::from_array(&c.env, &[2; 32]);
     c.client.propose_upgrade(&c.admin, &first);
-    c.client.propose_upgrade(&c.admin, &second);
+    assert_eq!(
+        c.client
+            .try_propose_upgrade(&c.admin, &second)
+            .unwrap_err()
+            .unwrap(),
+        Error::UpgradeAlreadyPending
+    );
     c.client.cancel_upgrade(&c.admin);
     assert_eq!(
         c.client.try_execute_upgrade(&c.admin).unwrap_err().unwrap(),
@@ -700,41 +720,36 @@ fn totals_and_token_views_are_pure_for_unseen_and_removed_tokens() {
     assert_eq!(c.client.get_totals(&unseen), Totals::default());
     assert_eq!(c.client.get_token(&unseen), None);
     c.env.as_contract(&c.client.address, || {
-        assert!(
-            !c.env
-                .storage()
-                .persistent()
-                .has(&DataKey::Totals(unseen.clone()))
-        );
-        assert!(
-            !c.env
-                .storage()
-                .persistent()
-                .has(&DataKey::Token(unseen.clone()))
-        );
-        assert!(
-            !c.env
-                .storage()
-                .instance()
-                .has(&DataKey::Token(unseen.clone()))
-        );
+        assert!(!c
+            .env
+            .storage()
+            .persistent()
+            .has(&DataKey::Totals(unseen.clone())));
+        assert!(!c
+            .env
+            .storage()
+            .persistent()
+            .has(&DataKey::Token(unseen.clone())));
+        assert!(!c
+            .env
+            .storage()
+            .instance()
+            .has(&DataKey::Token(unseen.clone())));
     });
 
     c.client.remove_token(&c.admin, &c.token);
     assert_eq!(c.client.get_token(&c.token), None);
     c.env.as_contract(&c.client.address, || {
-        assert!(
-            !c.env
-                .storage()
-                .persistent()
-                .has(&DataKey::Token(c.token.clone()))
-        );
-        assert!(
-            !c.env
-                .storage()
-                .instance()
-                .has(&DataKey::Token(c.token.clone()))
-        );
+        assert!(!c
+            .env
+            .storage()
+            .persistent()
+            .has(&DataKey::Token(c.token.clone())));
+        assert!(!c
+            .env
+            .storage()
+            .instance()
+            .has(&DataKey::Token(c.token.clone())));
     });
 }
 
@@ -742,7 +757,7 @@ fn totals_and_token_views_are_pure_for_unseen_and_removed_tokens() {
 fn withdraw_fees_auth_and_sweep() {
     let c = Ctx::new();
     let id = c.fund(1);
-    c.client.release(&c.maintainer, &id, &c.winner);
+    c.client.release(&c.maintainer, &id, &c.winner, &0u64);
     assert_eq!(c.client.get_totals(&c.token).accrued_fees, 3 * UNIT);
 
     // Random address cannot withdraw fees
@@ -773,7 +788,7 @@ fn withdraw_fees_auth_and_sweep() {
 
     // Fund and release another to test treasury withdrawal
     let id2 = c.fund(2);
-    c.client.release(&c.maintainer, &id2, &c.winner);
+    c.client.release(&c.maintainer, &id2, &c.winner, &0u64);
     assert_eq!(c.client.get_totals(&c.token).accrued_fees, 3 * UNIT);
 
     // Treasury can withdraw
@@ -787,11 +802,11 @@ fn withdraw_fees_auth_and_sweep() {
 fn withdrawing_fees_preserves_deferred_winner_credit() {
     let c = Ctx::new();
     let normal = c.fund(1);
-    c.client.release(&c.maintainer, &normal, &c.winner);
+    c.client.release(&c.maintainer, &normal, &c.winner, &0u64);
 
     let deferred = c.fund(2);
     StellarAssetClient::new(&c.env, &c.token).set_authorized(&c.winner, &false);
-    let settlement = c.client.release(&c.maintainer, &deferred, &c.winner);
+    let settlement = c.client.release(&c.maintainer, &deferred, &c.winner, &0u64);
     assert!(settlement.deferred);
     assert_eq!(c.client.claimable_total(&c.token), 97 * UNIT);
     assert_eq!(c.client.get_totals(&c.token).accrued_fees, 6 * UNIT);
@@ -828,7 +843,11 @@ fn all_state_changing_entry_points_before_init_return_not_initialized() {
     ];
     let bump_ids = soroban_sdk::vec![&env, 1u64];
 
-    let cases: [(&str, Error); 31] = [
+    #[allow(
+        unused_mut,
+        reason = "only pushed to when the direct-upgrade feature is enabled"
+    )]
+    let mut cases: Vec<(&str, Error)> = vec![
         // Admin entry points
         (
             "set_token",
@@ -895,7 +914,6 @@ fn all_state_changing_entry_points_before_init_return_not_initialized() {
             "withdraw_fees",
             cl.try_withdraw_fees(&a, &tok).unwrap_err().unwrap(),
         ),
-        ("upgrade", cl.try_upgrade(&a, &hash).unwrap_err().unwrap()),
         // Bounty lifecycle & keeper entry points
         (
             "fund_bounty",
@@ -911,7 +929,10 @@ fn all_state_changing_entry_points_before_init_return_not_initialized() {
             .unwrap_err()
             .unwrap(),
         ),
-        ("release", cl.try_release(&a, &1, &b).unwrap_err().unwrap()),
+        (
+            "release",
+            cl.try_release(&a, &1, &b, &0u64).unwrap_err().unwrap(),
+        ),
         (
             "release_split",
             cl.try_release_split(&a, &1, &winners).unwrap_err().unwrap(),
@@ -947,6 +968,8 @@ fn all_state_changing_entry_points_before_init_return_not_initialized() {
         ("claim", cl.try_claim(&a, &1).unwrap_err().unwrap()),
         ("bump", cl.try_bump(&bump_ids).unwrap_err().unwrap()),
     ];
+    #[cfg(feature = "direct-upgrade")]
+    cases.push(("upgrade", cl.try_upgrade(&a, &hash).unwrap_err().unwrap()));
 
     for (name, err) in cases {
         assert_eq!(

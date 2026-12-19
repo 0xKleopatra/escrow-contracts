@@ -27,11 +27,13 @@ mod ttl;
 
 #[test]
 fn storage_key_encoding_snapshot() {
-    use soroban_sdk::{testutils::Address as _, Address, Env, EnvBase};
     use crate::DataKey;
+    use soroban_sdk::{testutils::Address as _, Address, Env};
+    use std::vec;
 
     let env = Env::default();
     let test_addr = Address::generate(&env);
+    let contract_id = env.register(crate::BountyEscrow, ());
 
     // DataKey variants may only be appended. Inserting a variant in the middle
     // of the enum would renumber every later key and strand existing data after
@@ -63,9 +65,15 @@ fn storage_key_encoding_snapshot() {
     ];
 
     // Verify each variant encodes consistently by storing and retrieving
-    for (name, key) in snapshots {
-        let _ = env.storage().persistent().set(&key, &1u32);
-        let result: u32 = env.storage().persistent().get(&key).unwrap().unwrap();
-        assert_eq!(result, 1, "Failed to roundtrip {}", name);
-    }
+    env.as_contract(&contract_id, || {
+        for (name, key) in snapshots {
+            env.storage().persistent().set(&key, &1u32);
+            let result: u32 = env
+                .storage()
+                .persistent()
+                .get::<DataKey, u32>(&key)
+                .unwrap();
+            assert_eq!(result, 1, "Failed to roundtrip {}", name);
+        }
+    });
 }

@@ -1,4 +1,4 @@
-use soroban_sdk::{Address, testutils::Address as _, token::StellarAssetClient};
+use soroban_sdk::{testutils::Address as _, token::StellarAssetClient, Address};
 
 use super::setup::*;
 use crate::{Error, Status};
@@ -26,7 +26,7 @@ fn get_bounty_by_issue_returns_active_only() {
     assert_eq!(c.client.get_bounty_by_issue(&REPO, &7), None);
     let id = c.fund(7);
     assert_eq!(c.client.get_bounty_by_issue(&REPO, &7).unwrap().id, id);
-    c.client.release(&c.maintainer, &id, &c.winner);
+    c.client.release(&c.maintainer, &id, &c.winner, &0u64);
     assert_eq!(c.client.get_bounty_by_issue(&REPO, &7), None);
 }
 
@@ -181,7 +181,7 @@ fn rejects_second_bounty_on_same_issue() {
 fn allows_new_bounty_after_previous_is_terminal() {
     let c = Ctx::new();
     let id = c.fund(5);
-    c.client.release(&c.maintainer, &id, &c.winner);
+    c.client.release(&c.maintainer, &id, &c.winner, &0u64);
     assert_eq!(c.client.active_bounty(&REPO, &5), None);
     let id2 = c.fund(5);
     assert_eq!(id2, id + 1);
@@ -275,6 +275,16 @@ fn top_up_limit_reached_on_eleventh_top_up() {
     assert_eq!(r.unwrap_err().unwrap(), Error::TopUpLimitReached);
 }
 
+#[test]
+fn top_up_rejected_after_refund_window_opens() {
+    let c = Ctx::new();
+    let id = c.fund(1);
+    let b = c.client.get_bounty(&id);
+    c.set_time(b.deadline + b.grace_secs);
+    let r = c.client.try_top_up(&c.maintainer, &id, &UNIT);
+    assert_eq!(r.unwrap_err().unwrap(), Error::RefundWindowOpen);
+}
+
 // ── top_up flows into every settlement path (#296) ──────────────────────────
 
 #[test]
@@ -283,7 +293,7 @@ fn top_up_then_release_takes_fee_on_total() {
     let id = c.fund(1);
     c.client.top_up(&c.maintainer, &id, &(100 * UNIT));
     assert_eq!(c.client.get_bounty(&id).amount, 200 * UNIT);
-    c.client.release(&c.maintainer, &id, &c.winner);
+    c.client.release(&c.maintainer, &id, &c.winner, &0u64);
     // 3% of 200 = 6
     assert_eq!(c.bal(&c.token, &c.winner), 194 * UNIT);
     assert_eq!(c.client.get_totals(&c.token).accrued_fees, 6 * UNIT);
@@ -328,7 +338,7 @@ fn top_up_then_resolve_half_splits_total() {
 /// Releases the 100-unit bounty `id` and checks the payout: 3% fee, 97 net.
 fn assert_releases_original_amount(c: &Ctx, id: u64) {
     assert_eq!(c.client.get_bounty(&id).amount, 100 * UNIT);
-    c.client.release(&c.maintainer, &id, &c.winner);
+    c.client.release(&c.maintainer, &id, &c.winner, &0u64);
     assert_eq!(c.client.get_bounty(&id).status, Status::Released);
     assert_eq!(c.bal(&c.token, &c.winner), 97 * UNIT);
     c.assert_invariant(&c.token);
@@ -494,4 +504,134 @@ mod deadline_window {
         });
         assert_eq!(got.unwrap_err().unwrap(), Error::Overflow);
     }
+}
+
+#[test]
+fn deadline_window_is_inclusive_at_both_ends() {
+    let c = Ctx::new();
+    let now = c.now();
+    let min = DAY;
+    let max = 90 * DAY;
+
+    let too_soon = c.client.try_fund_bounty(&crate::FundBountyParams {
+        maintainer: c.maintainer.clone(),
+        repo_id: REPO,
+        issue: 1,
+        token: c.token.clone(),
+        amount: UNIT,
+        deadline: now + min - 1,
+        relayer_allowed: true,
+    });
+    assert_eq!(too_soon.unwrap_err().unwrap(), Error::InvalidDeadline);
+
+    let at_min = c.client.fund_bounty(&crate::FundBountyParams {
+        maintainer: c.maintainer.clone(),
+        repo_id: REPO,
+        issue: 1,
+        token: c.token.clone(),
+        amount: UNIT,
+        deadline: now + min,
+        relayer_allowed: true,
+    });
+    assert_eq!(at_min, 1);
+
+    let too_far = c.client.try_fund_bounty(&crate::FundBountyParams {
+        maintainer: c.maintainer.clone(),
+        repo_id: REPO,
+        issue: 2,
+        token: c.token.clone(),
+        amount: UNIT,
+        deadline: now + max + 1,
+        relayer_allowed: true,
+    });
+    assert_eq!(too_far.unwrap_err().unwrap(), Error::InvalidDeadline);
+
+    let at_max = c.client.fund_bounty(&crate::FundBountyParams {
+        maintainer: c.maintainer.clone(),
+        repo_id: REPO,
+        issue: 2,
+        token: c.token.clone(),
+        amount: UNIT,
+        deadline: now + max,
+        relayer_allowed: true,
+    });
+    assert_eq!(at_max, 2);
+}
+
+#[test]
+fn same_issue_in_two_repos_can_be_funded_concurrently() {
+    let c = Ctx::new();
+    let id_a = c.client.fund_bounty(&crate::FundBountyParams {
+        maintainer: c.maintainer.clone(),
+        repo_id: 42,
+        issue: 5,
+        token: c.token.clone(),
+        amount: 100 * UNIT,
+        deadline: c.now() + 7 * DAY,
+        relayer_allowed: true,
+    });
+    let id_b = c.client.fund_bounty(&crate::FundBountyParams {
+        maintainer: c.maintainer.clone(),
+        repo_id: 43,
+        issue: 5,
+        token: c.token.clone(),
+        amount: 100 * UNIT,
+        deadline: c.now() + 7 * DAY,
+        relayer_allowed: true,
+    });
+    assert_ne!(id_a, id_b);
+    assert_eq!(c.client.active_bounty(&42, &5), Some(id_a));
+    assert_eq!(c.client.active_bounty(&43, &5), Some(id_b));
+
+    c.client.release(&c.maintainer, &id_a, &c.winner, &0u64);
+    assert_eq!(c.client.active_bounty(&42, &5), None);
+    assert_eq!(c.client.active_bounty(&43, &5), Some(id_b));
+    assert_eq!(c.client.get_bounty(&id_b).status, Status::Open);
+    c.assert_invariant(&c.token);
+}
+
+#[test]
+fn stores_every_bounty_field_and_ids_are_sequential_across_tokens() {
+    let c = Ctx::new();
+    let deadline = c.now() + 7 * DAY;
+    let first = c.client.fund_bounty(&crate::FundBountyParams {
+        maintainer: c.maintainer.clone(),
+        repo_id: 7,
+        issue: 11,
+        token: c.token.clone(),
+        amount: 100 * UNIT,
+        deadline,
+        relayer_allowed: true,
+    });
+    let b = c.client.get_bounty(&first);
+    assert_eq!(b.id, first);
+    assert_eq!(b.maintainer, c.maintainer);
+    assert_eq!(b.repo_id, 7);
+    assert_eq!(b.issue, 11);
+    assert_eq!(b.token, c.token);
+    assert_eq!(b.amount, 100 * UNIT);
+    assert_eq!(b.fee_bps, FEE_BPS);
+    assert_eq!(b.grace_secs, GRACE);
+    assert_eq!(b.deadline, deadline);
+    assert!(b.relayer_allowed);
+    assert_eq!(b.status, Status::Open);
+    assert_eq!(b.winner, None);
+
+    let second = c.client.fund_bounty(&crate::FundBountyParams {
+        maintainer: c.maintainer.clone(),
+        repo_id: 7,
+        issue: 12,
+        token: c.token2.clone(),
+        amount: 50 * UNIT,
+        deadline,
+        relayer_allowed: false,
+    });
+    assert_eq!(second, first + 1);
+    let b2 = c.client.get_bounty(&second);
+    assert_eq!(b2.id, second);
+    assert_eq!(b2.token, c.token2);
+    assert_eq!(b2.amount, 50 * UNIT);
+    assert!(!b2.relayer_allowed);
+    assert_eq!(b2.status, Status::Open);
+    assert_eq!(b2.winner, None);
 }
