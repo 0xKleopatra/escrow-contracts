@@ -233,3 +233,20 @@ fn refund_after_extend_deadline_uses_new_deadline() {
     assert_eq!(c.client.refund(&c.maintainer, &id).amount, 100 * UNIT);
     c.assert_invariant(&c.token);
 }
+
+#[test]
+fn arbiter_cannot_refund() {
+    let c = Ctx::new();
+    let id = c.fund(1);
+    c.set_time(c.now() + 7 * DAY + GRACE);
+    let maintainer_before = c.bal(&c.token, &c.maintainer);
+    let contract_before = c.contract_bal(&c.token);
+
+    assert_eq!(
+        c.client.try_refund(&c.arbiter, &id).unwrap_err().unwrap(),
+        Error::Unauthorized
+    );
+    assert_eq!(c.client.get_bounty(&id).status, Status::Open);
+    assert_eq!(c.bal(&c.token, &c.maintainer), maintainer_before);
+    assert_eq!(c.contract_bal(&c.token), contract_before);
+}
